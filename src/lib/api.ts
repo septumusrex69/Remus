@@ -1414,12 +1414,13 @@ export interface QuoteDraft { scope: string | null; sections: { name: string; li
 export type DraftResponse = { configured: true; draft: QuoteDraft; photosUsed: number } | { configured: false; message: string }
 
 /** Never throws: when Claude cannot help, the answer says why and the quote is built by hand. */
-export async function draftQuoteWithClaude(quoteId: ID, brief: string): Promise<DraftResponse> {
+/** With `current`, `brief` is a change to make and the answer is the whole quote after it (Remus · Handover 9). */
+export async function draftQuoteWithClaude(quoteId: ID, brief: string, current?: QuoteDraft | null): Promise<DraftResponse> {
   try {
     const res = await fetch('/api/quotes/draft', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
-      body: JSON.stringify({ quoteId, brief }),
+      body: JSON.stringify({ quoteId, brief, current: current ?? null }),
     })
     const body = (await res.json().catch(() => null)) as (DraftResponse & { error?: string }) | null
     if (res.ok && body && 'configured' in body) return body

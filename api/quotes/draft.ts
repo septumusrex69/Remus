@@ -3,10 +3,12 @@ import Anthropic from '@anthropic-ai/sdk'
 import { requireCaller, supabaseEnv } from '../_lib/auth.js'
 import { recordUsage } from '../_lib/aiUsage.js'
 import { quoteFileLoader } from '../_lib/quoteFiles.js'
-import { DRAFT_MAX_PHOTOS, DRAFT_MODEL, draftQuote, photoForDraft } from '../_lib/quoteDraft.js'
+import { cleanDraft, DRAFT_MAX_PHOTOS, DRAFT_MODEL, draftQuote, photoForDraft, type QuoteDraft } from '../_lib/quoteDraft.js'
 
 /**
- * POST { quoteId, brief } -> { configured: true, draft } | { configured: false, message }
+ * POST { quoteId, brief, current? } -> { configured: true, draft } | { configured: false, message }
+ * With `current` (the quote's lines as they stand), `brief` is an instruction and the answer is the whole quote
+ * after the change.
  *
  * Claude drafts a quote's lines from its photos and a brief (api/_lib/quoteDraft.ts, Remus · Handover 9). The
  * caller's own Supabase session reads the quote and its photos, so RLS applies. Nothing is written but the cost row.
@@ -26,7 +28,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     res.status(401).json({ error: 'Invalid or expired session.' })
     return
   }
-  const { quoteId, brief } = (req.body ?? {}) as { quoteId?: unknown; brief?: unknown }
+  const { quoteId, brief, current } = (req.body ?? {}) as { quoteId?: unknown; brief?: unknown; current?: unknown }
+  const currentDraft: QuoteDraft | null = current && typeof current === 'object' ? cleanDraft(current as Partial<QuoteDraft>) : null
+  if (currentDraft && currentDraft.sections.length && !(typeof brief === 'string' && brief.trim())) {
+    res.status(200).json({ configured: false, message: 'Say what should change.' })
+    return
+  }
   if (typeof quoteId !== 'string' || !/^[0-9a-f-]{36}$/i.test(quoteId)) {
     res.status(400).json({ error: 'A quote is required.' })
     return
@@ -62,7 +69,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }))).filter((p): p is { data: Buffer; caption: string | null } => p !== null)
 
   try {
-    const result = await draftQuote(new Anthropic(), { brief: briefText || quote.scope?.trim() || '', title: quote.title, site: quote.site_address, photos })
+    const result = await draftQuote(new Anthropic(), { brief: briefText || quote.scope?.trim() || '', title: quote.title, site: quote.site_address, photos, current: currentDraft })
     // ai_usage's feature list (0019) has no "quote draft" yet; filed under find_prices with a note, so the
     // dashboard's Claude credit still counts it. Add the feature when the next migration is approved.
     await recordUsage(db, user.id, { feature: 'find_prices', model: DRAFT_MODEL, inputTokens: result.usage.inputTokens, outputTokens: result.usage.outputTokens, note: `quote draft ${quote.number ?? quoteId}` })

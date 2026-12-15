@@ -102,7 +102,7 @@ export function QuoteDocument({ id, setTitle }: { id: string; setTitle?: boolean
               {settings?.phone && `\nTel: ${settings.phone}`}
               {settings?.email && `\n${settings.email}`}
               {settings?.reg_no && `\nReg. no: ${settings.reg_no}`}
-              {settings?.vat_no && `\nVAT no: ${settings.vat_no}`}
+              {settings?.vat_no && settings.vat_registered !== false && `\nVAT no: ${settings.vat_no}`}
             </div>
           </div>
           <div className="sm:text-right">

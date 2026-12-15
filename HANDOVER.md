@@ -54,6 +54,9 @@ timeline; banking + acceptance cards; footer on every page. Look at it without a
 offers "Ask Claude to draft it" / "Build it myself"; the line-items header has "Draft with Claude". Sonnet 5.5 reads
 the quote's photos (first 6, shrunk) + the brief, returns sections/lines with cost before markup; labour fixed
 price, never hours/days; lines are added unsaved with the company markup, plus Claude's "check these" points.
+With lines already on the quote the same dialog is "Change with Claude": a dictate button, an instruction ("add a
+towel rail"), Claude returns the whole quote after the change; unchanged lines keep markup/buy-at/build-up, site-cost
+lines are left alone. PDF and print view hide the company VAT number when Settings says not VAT registered.
 Cost rows go to ai_usage as feature find_prices with note "quote draft ..." (the feature check allows only two
 values; add 'quote_draft' in a later approved migration). Not run against real Claude in the session.
 

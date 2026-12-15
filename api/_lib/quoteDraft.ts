@@ -117,13 +117,26 @@ export type DraftResult =
   | { ok: true; draft: QuoteDraft; usage: { inputTokens: number; outputTokens: number } }
   | { ok: false; reason: 'refusal' | 'max_tokens' | 'empty'; usage: { inputTokens: number; outputTokens: number } }
 
-export async function draftQuote(client: Anthropic, input: { brief: string; title: string; site: string | null; photos: { data: Buffer; caption: string | null }[] }): Promise<DraftResult> {
+/*
+ * CHANGING A QUOTE (Stephan, 15 Dec: "edit it ... put a dictate button in ... add one thing"): with `current`, Claude
+ * gets the quote as it stands and the instruction, and returns the WHOLE quote after the change, everything the
+ * instruction does not touch kept exactly as it was.
+ */
+export const REVISE_NOTE = `This quote already exists (JSON below). Apply the builder's instruction and return the COMPLETE quote after the change, in the same form. Keep every section and line the instruction does not mention exactly as it is: same description, kind, unit, quantity, unit_cost and details. Only add, remove or change what the instruction asks for. If the instruction is unclear, change nothing and ask in questions.`
+
+export async function draftQuote(client: Anthropic, input: { brief: string; title: string; site: string | null; photos: { data: Buffer; caption: string | null }[]; current?: QuoteDraft | null }): Promise<DraftResult> {
   const content: Anthropic.ContentBlockParam[] = []
   input.photos.forEach((p, i) => {
     content.push({ type: 'text', text: `Photo ${i + 1}${p.caption ? `: ${p.caption}` : ''}` })
     content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: p.data.toString('base64') } })
   })
-  content.push({ type: 'text', text: [`Job: ${input.title || '(untitled)'}`, input.site ? `Site: ${input.site}` : '', `Brief: ${input.brief || '(none; work from the photos)'}`].filter(Boolean).join('\n') })
+  const head = [`Job: ${input.title || '(untitled)'}`, input.site ? `Site: ${input.site}` : '']
+  content.push({
+    type: 'text',
+    text: input.current?.sections.length
+      ? [...head, REVISE_NOTE, `Current quote: ${JSON.stringify({ sections: input.current.sections })}`, `Instruction: ${input.brief}`].filter(Boolean).join('\n')
+      : [...head, `Brief: ${input.brief || '(none; work from the photos)'}`].filter(Boolean).join('\n'),
+  })
   const response = await client.messages.create({
     model: DRAFT_MODEL,
     max_tokens: DRAFT_MAX_TOKENS,

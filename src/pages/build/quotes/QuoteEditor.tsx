@@ -352,6 +352,44 @@ export function QuoteEditor() {
     setDirty(true)
   }
 
+  /** The quote as it stands, in the draft's form, for "Change this quote with Claude". Site-cost lines stay out of it. */
+  const currentDraft: QuoteDraft | null = (() => {
+    const real = priced.filter((l) => l.description.trim() && !l.prelim_basis)
+    if (!real.length) return null
+    const secs: QuoteDraft['sections'] = []
+    for (const l of real) {
+      const name = l.section || 'General'
+      let sec = secs.find((x) => x.name === name)
+      if (!sec) secs.push((sec = { name, lines: [] }))
+      const unit = (['m²', 'm³', 'm', 'each', 'sum'] as Unit[]).includes(l.unit) ? l.unit : 'sum'
+      // A line priced by the day goes over as its total, a fixed price (Claude never prices by the hour or day).
+      const byTime = l.unit === 'day' || l.unit === 'hours'
+      sec.lines.push({ description: l.description, kind: l.kind ?? 'material', unit, quantity: byTime ? 1 : Number(l.quantity), unit_cost: byTime ? round2(Number(l.quantity) * Number(l.unit_cost)) : Number(l.unit_cost), details: l.details })
+    }
+    return { scope: null, sections: secs, questions: [] }
+  })()
+
+  /**
+   * Claude's changed quote replaces the lines it covers. A line Claude kept (same section and words) keeps everything
+   * it had (markup, where to buy, build-up); a new one gets the company markup. Site-cost lines are left alone.
+   */
+  function replaceWithDraft(d: QuoteDraft) {
+    setLines((ls) => {
+      const keepPrelims = ls.filter((l) => l.prelim_basis)
+      const byKey = new Map(ls.map((l) => [`${(l.section || 'General').toLowerCase()}|${l.description.trim().toLowerCase()}`, l]))
+      const next: Line[] = d.sections.flatMap((sec) => sec.lines.map((dl) => {
+        const old = byKey.get(`${sec.name.toLowerCase()}|${dl.description.trim().toLowerCase()}`)
+        const unchanged = old && Number(old.quantity) === dl.quantity && Number(old.unit_cost) === dl.unit_cost && old.unit === dl.unit
+        if (old && unchanged) return { ...old, section: sec.name === 'General' ? old.section : sec.name, details: dl.details ?? old.details }
+        const base = old ? { ...old } : blankLine(sec.name, dl.kind, settings)
+        return withBuildUp(applyLineEdit({ ...base, description: dl.description, details: dl.details, kind: dl.kind, labour_grade: null, unit: dl.unit, quantity: dl.quantity, rate_labour: null, rate_material: null, rate_plant: null, rate_sub: null }, { unit_cost: dl.unit_cost }))
+      }))
+      return [...next, ...keepPrelims]
+    })
+    setDraftQuestions(d.questions)
+    setDirty(true)
+  }
+
   function addSection() {
     const name = window.prompt('Section name (e.g. Foundations, Brickwork, Roofing)')
     if (!name?.trim()) return
@@ -734,7 +772,7 @@ export function QuoteEditor() {
                     {collapsed.size >= groups.length ? 'Open all' : 'Fold all'}
                   </Button>
                 )}
-                <Button size="sm" variant="ghost" onClick={() => setDraftOpen(true)}><Sparkles size={13} /> Draft with Claude</Button>
+                <Button size="sm" variant="ghost" onClick={() => setDraftOpen(true)}><Sparkles size={13} /> {currentDraft ? 'Change with Claude' : 'Draft with Claude'}</Button>
                 <Button size="sm" onClick={addSection}><Plus size={13} /> Section</Button>
               </>
             }
@@ -1254,7 +1292,8 @@ export function QuoteEditor() {
       </div>
 
       {draftOpen && <QuoteDraftModal open={draftOpen} onClose={() => setDraftOpen(false)} quoteId={quote.id} photoCount={attachments.filter((a) => (a.mime_type ?? '').startsWith('image/')).length}
-        defaultBrief={[quote.title, quote.scope ?? ''].filter((x) => x.trim()).join('. ')} onDraft={addDraft} beforeDraft={save} />}
+        defaultBrief={[quote.title, quote.scope ?? ''].filter((x) => x.trim()).join('. ')} current={currentDraft}
+        onDraft={(d) => (currentDraft ? replaceWithDraft(d) : addDraft(d))} beforeDraft={save} />}
       <ShoppingListModal open={shopping} onClose={() => setShopping(false)} title={`${quote.number ?? 'Quote'}${quote.title ? ` ${quote.title}` : ''}`} lines={priced} />
 
       {findFor && (() => {

@@ -31,7 +31,7 @@ interface QuoteRow {
   contact_id: string | null
 }
 interface ItemRow { section: string | null; description: string; details: string | null; quantity: number; unit: string; unit_price: number; kind?: string | null; prelim_basis?: string | null }
-interface Settings { plan_disclaimer?: string | null; name?: string; address?: string | null; phone?: string | null; email?: string | null; reg_no?: string | null; vat_no?: string | null; logo_url?: string | null; bank_details?: string | null }
+interface Settings { vat_registered?: boolean | null; plan_disclaimer?: string | null; name?: string; address?: string | null; phone?: string | null; email?: string | null; reg_no?: string | null; vat_no?: string | null; logo_url?: string | null; bank_details?: string | null }
 
 export class QuotePdfError extends Error {}
 
@@ -282,7 +282,8 @@ export async function buildQuotePdf(db: SupabaseClient, quoteId: string, load: Q
   for (const l of (settings.address ?? '').split(/\r?\n/).filter(Boolean)) fromLines.push([l, regular, MUTED])
   if (settings.phone) fromLines.push([`Tel ${settings.phone}`, regular, MUTED])
   if (settings.email) fromLines.push([settings.email, regular, MUTED])
-  const regVat = [settings.reg_no ? `Reg. ${settings.reg_no}` : '', settings.vat_no ? `VAT ${settings.vat_no}` : ''].filter(Boolean).join('  ·  ')
+  // A VAT number only when the company is registered for VAT (Urban Haus is not: Stephan, 15 Dec "we don't charge VAT").
+  const regVat = [settings.reg_no ? `Reg. ${settings.reg_no}` : '', settings.vat_no && settings.vat_registered !== false ? `VAT ${settings.vat_no}` : ''].filter(Boolean).join('  ·  ')
   if (regVat) fromLines.push([regVat, regular, MUTED])
   const wrapCard = (ls: Ln[]) => ls.flatMap(([t, f, c]) => wrap(t, 9, f, cardW - pad * 2).map((w) => [w, f, c] as const))
   const leftCard = wrapCard(clientLines)

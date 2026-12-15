@@ -18,7 +18,7 @@ const tables: Record<string, unknown> = {
   quotes: { id: 'q', number: 'Q-0018', title: 'Bathroom and kitchen renovation', site_address: '177 Atterbury Street, Garsfontein, Pretoria', issue_date: '2026-12-15', valid_until: '2027-01-14',
     scope: 'Strip and redo the main bathroom, paint the walls, open up the kitchen and replace the sink and taps.', notes: 'Plumbing costs may change depending on the concrete structure.',
     terms: '50% deposit on acceptance, balance on completion. Quote valid for 30 days. Prices exclude unforeseen structural work.', discount: 0, management_fee_pct: 10, deposit_pct: 50,
-    show_plan: true, vat_rate: 15, company_id: null, contact_id: 'c', client_detail: detail },
+    show_plan: true, vat_rate: 0, company_id: null, contact_id: 'c', client_detail: detail },
   quote_items: [
     it('Bathroom', 'Toilet suite', 'material', 2, 'each', 2640), it('Bathroom', 'Shower head and mixer', 'material', 1, 'each', 1850),
     it('Bathroom', 'Galvanised pipe', 'material', 12, 'm', 145), it('Bathroom', 'Wall and floor tiles', 'material', 18.5, 'm²', 395),
@@ -28,7 +28,7 @@ const tables: Record<string, unknown> = {
     it('Kitchen', 'Plumber: remove and fit sink', 'labour', 1, 'sum', 3600),
     it('Painting', 'Paint interior walls, two coats', 'labour', 120, 'm²', 85),
   ],
-  company_settings: { name: 'Urban Haus Construction', address: '12 Builders Lane, Centurion, 0157', phone: '012 345 6789', email: 'info@urbanhausgroup.co.za', vat_no: '4123456789',
+  company_settings: { vat_registered: false, name: 'Urban Haus Construction', address: '12 Builders Lane, Centurion, 0157', phone: '012 345 6789', email: 'info@urbanhausgroup.co.za', vat_no: '4123456789',
     bank_details: 'FNB Business Cheque\nAccount 62 1234 5678\nBranch 250655', plan_disclaimer: 'This timeline is an estimate based on our planning at the time of quoting. Days are working days.' },
   quote_attachments: photos.map((p, i) => ({ file_path: p, file_name: path.basename(p), mime_type: p.endsWith('.png') ? 'image/png' : 'image/jpeg', caption: ['Bathroom concept', 'Kitchen today', 'Paint colour'][i] ?? null, show_on_quote: true })),
   quote_stages: [
