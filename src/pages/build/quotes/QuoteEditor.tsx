@@ -4,6 +4,7 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  Sparkles,
   Calculator,
   CalendarClock,
   BadgeCheck,
@@ -71,6 +72,8 @@ import { useLoad } from '../../../hooks/useLoad'
 import { quoteWhatsAppMessage } from '../../../lib/whatsapp'
 import { FindPricesModal } from './FindPricesModal'
 import { ShoppingListModal } from './ShoppingListModal'
+import { QuoteDraftModal } from './QuoteDraftModal'
+import type { QuoteDraft } from '../../../lib/api'
 import { CLIENT_DETAILS, clientDetailOf, type ClientDetail } from '../../../lib/quoteClientLines'
 import { applyPrelims, BUILD_UP_PARTS, costSplit, hasBuildUp, jobMonths, orderQty, PRELIM_LABEL, withBuildUp } from '../../../lib/qsCosting'
 import { WhereToShopCard } from './WhereToShopCard'
@@ -183,6 +186,9 @@ export function QuoteEditor() {
   const { data: productBook } = useLoad(() => productsApi.list().catch(() => []), [], 'products-book')
   // Material lines whose "buy at" row was opened by hand (a line that has a store shows it anyway).
   const [buyOpen, setBuyOpen] = useState<Set<string>>(new Set())
+  /* Draft with Claude (Remus · Handover 9): the dialog, and its questions to check once the lines are in. */
+  const [draftOpen, setDraftOpen] = useState(false)
+  const [draftQuestions, setDraftQuestions] = useState<string[]>([])
   /* QS costing (Remus · Handover 9): lines whose build-up / preliminary row was opened by hand. */
   const [buildOpen, setBuildOpen] = useState<Set<string>>(new Set())
   const [prelimOpen, setPrelimOpen] = useState<Set<string>>(new Set())
@@ -322,6 +328,27 @@ export function QuoteEditor() {
       copy.splice(idx < 0 ? copy.length : idx + 1, 0, blankLine(section, kind, settings, days))
       return copy
     })
+    setDirty(true)
+  }
+
+  /** Claude's draft, added after the lines already there, each with the company's markup for its kind. */
+  function addDraft(d: QuoteDraft) {
+    const fresh: Line[] = d.sections.flatMap((sec) => sec.lines.map((dl) => {
+      const base = blankLine(sec.name, dl.kind, settings)
+      return applyLineEdit({ ...base, description: dl.description, details: dl.details, labour_grade: null, unit: dl.unit, quantity: dl.quantity }, { unit_cost: dl.unit_cost })
+    }))
+    setLines((ls) => {
+      // Keep each section together: a draft section that already exists goes after its last line.
+      const out = ls.filter((l) => l.description.trim() || Number(l.unit_price))
+      for (const l of fresh) {
+        let idx = -1
+        out.forEach((x, i) => (x.section || null) === (l.section || null) && (idx = i))
+        out.splice(idx < 0 ? out.length : idx + 1, 0, l)
+      }
+      return out
+    })
+    if (d.scope && !quote?.scope?.trim()) patchQuote({ scope: d.scope })
+    setDraftQuestions(d.questions)
     setDirty(true)
   }
 
@@ -707,14 +734,33 @@ export function QuoteEditor() {
                     {collapsed.size >= groups.length ? 'Open all' : 'Fold all'}
                   </Button>
                 )}
+                <Button size="sm" variant="ghost" onClick={() => setDraftOpen(true)}><Sparkles size={13} /> Draft with Claude</Button>
                 <Button size="sm" onClick={addSection}><Plus size={13} /> Section</Button>
               </>
             }
           >
-            {lines.length === 0 && (
-              <div className="p-6 text-center text-sm text-slate-500">
-                No lines yet.{' '}
-                <button className="font-medium text-brand-700 underline" onClick={() => addLine(null)}>Add a line</button> or add a section.
+            {/* A new quote asks how to start (Remus · Handover 9): Claude drafts it, or you build it line by line. */}
+            {lines.every((l) => !l.description.trim() && !Number(l.unit_price)) && (
+              <div className="grid gap-3 p-4 sm:grid-cols-2" data-testid="start-choice">
+                <button type="button" onClick={() => setDraftOpen(true)}
+                  className="rounded-xl border border-brand-200 bg-brand-50 p-4 text-left hover:border-brand-400">
+                  <span className="flex items-center gap-2 font-semibold text-slate-900"><Sparkles size={16} className="text-brand-600" /> Ask Claude to draft it</span>
+                  <span className="mt-1 block text-sm text-slate-600">Describe the job and add photos. Claude proposes the rooms, materials and labour with prices for you to check.</span>
+                </button>
+                <button type="button" onClick={() => addLine(null)}
+                  className="rounded-xl border border-slate-200 bg-white p-4 text-left hover:border-slate-400">
+                  <span className="flex items-center gap-2 font-semibold text-slate-900"><Plus size={16} /> Build it myself</span>
+                  <span className="mt-1 block text-sm text-slate-600">Add the lines one by one, or start with a section.</span>
+                </button>
+              </div>
+            )}
+            {draftQuestions.length > 0 && (
+              <div className="m-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900" data-testid="draft-questions">
+                <div className="mb-1 flex items-center justify-between font-medium">
+                  <span className="inline-flex items-center gap-1.5"><Sparkles size={14} /> Claude drafted these lines. Check the prices, and these points:</span>
+                  <button className="text-xs text-amber-700 underline" onClick={() => setDraftQuestions([])}>Done</button>
+                </div>
+                <ul className="list-disc space-y-0.5 pl-5">{draftQuestions.map((q, i) => <li key={i}>{q}</li>)}</ul>
               </div>
             )}
             {/*
@@ -1207,6 +1253,8 @@ export function QuoteEditor() {
         </div>
       </div>
 
+      {draftOpen && <QuoteDraftModal open={draftOpen} onClose={() => setDraftOpen(false)} quoteId={quote.id} photoCount={attachments.filter((a) => (a.mime_type ?? '').startsWith('image/')).length}
+        defaultBrief={[quote.title, quote.scope ?? ''].filter((x) => x.trim()).join('. ')} onDraft={addDraft} beforeDraft={save} />}
       <ShoppingListModal open={shopping} onClose={() => setShopping(false)} title={`${quote.number ?? 'Quote'}${quote.title ? ` ${quote.title}` : ''}`} lines={priced} />
 
       {findFor && (() => {

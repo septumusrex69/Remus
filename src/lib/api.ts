@@ -1406,3 +1406,25 @@ export async function saveClaimLines(claimId: ID, lines: ClaimLineDraft[]): Prom
   }
   if (old.length) unwrap(await supabase.from('progress_claim_lines').delete().in('id', old.map((r) => r.id)))
 }
+
+// ---------- Draft a quote with Claude (Remus · Handover 9; api/quotes/draft.ts) ----------
+
+export interface QuoteDraftLine { description: string; kind: import('../types').LineKind; unit: import('../types').Unit; quantity: number; unit_cost: number; details: string | null }
+export interface QuoteDraft { scope: string | null; sections: { name: string; lines: QuoteDraftLine[] }[]; questions: string[] }
+export type DraftResponse = { configured: true; draft: QuoteDraft; photosUsed: number } | { configured: false; message: string }
+
+/** Never throws: when Claude cannot help, the answer says why and the quote is built by hand. */
+export async function draftQuoteWithClaude(quoteId: ID, brief: string): Promise<DraftResponse> {
+  try {
+    const res = await fetch('/api/quotes/draft', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
+      body: JSON.stringify({ quoteId, brief }),
+    })
+    const body = (await res.json().catch(() => null)) as (DraftResponse & { error?: string }) | null
+    if (res.ok && body && 'configured' in body) return body
+    return { configured: false, message: body?.error ?? `Drafting is unavailable (HTTP ${res.status}).` }
+  } catch {
+    return { configured: false, message: "Couldn't reach the server to draft the quote. Check your connection and try again." }
+  }
+}

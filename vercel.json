@@ -71,6 +71,9 @@
     },
     "api/receipts/compare.ts": {
       "maxDuration": 120
+    },
+    "api/quotes/draft.ts": {
+      "maxDuration": 120
     }
   }
 }

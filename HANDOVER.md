@@ -43,6 +43,24 @@ existing quotes 'detailed', new ones 'grouped'). Rules in `api/_lib/quoteClientL
 (no item prices) + one "Labour and installation" line (labour + subcontractors); single lines and site costs as they
 are. Used by the PDF, the print view and the signing page. The email's section summary was already per section.
 
+**Quote PDF redesigned** (Stephan: "make it look really great ... put the photos in"): `api/_lib/quotePdf.ts`. Logo +
+QUOTATION/number/dates; the first quote photo is a full-width cover with the job name on a dark band (no photo: a
+stone title block); "Prepared for" / "From" cards; orange-bar section headings; stone band per section with its
+total; total on a charcoal band, deposit in orange; other photos in a 2-up grid, all cropped to the same shape;
+timeline; banking + acceptance cards; footer on every page. Look at it without a database:
+`npx tsx scripts/qa/render-quote-pdf.ts out.pdf grouped photo1.jpg ...`. The in-app print view was not restyled.
+
+**Draft with Claude** (`api/quotes/draft.ts`, `api/_lib/quoteDraft.ts`, `quotes/QuoteDraftModal.tsx`): an empty quote
+offers "Ask Claude to draft it" / "Build it myself"; the line-items header has "Draft with Claude". Sonnet 5.5 reads
+the quote's photos (first 6, shrunk) + the brief, returns sections/lines with cost before markup; labour fixed
+price, never hours/days; lines are added unsaved with the company markup, plus Claude's "check these" points.
+Cost rows go to ai_usage as feature find_prices with note "quote draft ..." (the feature check allows only two
+values; add 'quote_draft' in a later approved migration). Not run against real Claude in the session.
+
+**Project picker** (`components/ProjectSelect.tsx`, Stephan: "only the current projects that are running"): lists
+active jobs; the last choice "Show other jobs" adds planned / on hold / finished. Used by slips, returns, diary,
+events, products.
+
 Checks: `tsc -b`, all 45 test files (322 tests), `vite build`, oxlint (no errors). **Not looked at in a browser**
 (needs the migration and a sign-in): check the quote editor rows at 390 / 820 / 1280 wide, and a claim end to end.
 
