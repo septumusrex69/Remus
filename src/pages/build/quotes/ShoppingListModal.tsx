@@ -2,7 +2,7 @@ import { Copy, ExternalLink, Printer, Share2 } from 'lucide-react'
 import { useState } from 'react'
 import { Button, Modal } from '../../../components/ui'
 import { formatDate, formatZAR, round2 } from '../../../lib/format'
-import { NO_STORE, shoppingGroups, shoppingText, type ShoppingItem } from '../../../lib/shoppingList'
+import { NO_STORE, buyLabel, shoppingGroups, shoppingText, type ShoppingItem } from '../../../lib/shoppingList'
 
 /**
  * THE SHOPPING LIST (Remus · Handoff 1, 27 Oct 2026). Stephan: "give me a shopping list, where to go
@@ -13,7 +13,8 @@ import { NO_STORE, shoppingGroups, shoppingText, type ShoppingItem } from '../..
  * no store yet is listed under "Store not chosen yet" rather than left off -- a list that silently
  * skips the toilet is how the toilet is forgotten.
  *
- * The quantity is the line's own (its unit as quoted). The money is the STORE price, not the quote's
+ * The quantity is the line's own, plus its waste and rounded up to whole packs when a pack size is set
+ * (Remus · Handover 9). The money is the STORE price, not the quote's
  * cost: this is what to expect at the till.
  */
 export function ShoppingListModal({ open, onClose, title, lines }: { open: boolean; onClose: () => void; title: string; lines: ShoppingItem[] }) {
@@ -34,7 +35,7 @@ export function ShoppingListModal({ open, onClose, title, lines }: { open: boole
     if (!w) return
     const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
     w.document.write(`<!doctype html><meta charset="utf-8"><title>Shopping list</title><style>body{font:13px system-ui,sans-serif;margin:24px}h1{font-size:18px}h2{font-size:14px;margin:18px 0 6px}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ddd;padding:4px 6px;text-align:left}td.n{text-align:right}</style>
-      <h1>Shopping list: ${esc(title)}</h1>${groups.map((g) => `<h2>${esc(g.store)}${g.total ? ` &middot; about ${esc(formatZAR(g.total))}` : ''}</h2><table><tr><th>Qty</th><th>Product</th><th>Code</th><th>Price</th></tr>${g.items.map((l) => `<tr><td>${Number(l.quantity)} ${esc(l.unit)}</td><td>${esc(l.buy_product || l.description)}</td><td>${esc(l.buy_code ?? '')}</td><td class="n">${l.buy_price != null ? esc(formatZAR(l.buy_price)) : ''}</td></tr>`).join('')}</table>`).join('')}`)
+      <h1>Shopping list: ${esc(title)}</h1>${groups.map((g) => `<h2>${esc(g.store)}${g.total ? ` &middot; about ${esc(formatZAR(g.total))}` : ''}</h2><table><tr><th>Qty</th><th>Product</th><th>Code</th><th>Price</th></tr>${g.items.map((l) => `<tr><td>${esc(buyLabel(l))}</td><td>${esc(l.buy_product || l.description)}</td><td>${esc(l.buy_code ?? '')}</td><td class="n">${l.buy_price != null ? esc(formatZAR(l.buy_price)) : ''}</td></tr>`).join('')}</table>`).join('')}`)
     w.document.close()
     w.focus()
     w.print()
@@ -65,7 +66,7 @@ export function ShoppingListModal({ open, onClose, title, lines }: { open: boole
               <ul className="divide-y divide-slate-100">
                 {g.items.map((l, i) => (
                   <li key={i} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-4 py-2 text-sm">
-                    <span className="tabular w-16 shrink-0 text-slate-500">{Number(l.quantity)} {l.unit}</span>
+                    <span className="tabular w-28 shrink-0 text-slate-500">{buyLabel(l)}</span>
                     <span className="min-w-0 flex-1">
                       <span className="block text-slate-800">{l.buy_product || l.description}</span>
                       {l.buy_product && l.buy_product !== l.description && <span className="block text-xs text-slate-400">On the quote: {l.description}</span>}

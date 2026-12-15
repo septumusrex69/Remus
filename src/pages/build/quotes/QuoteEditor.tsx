@@ -4,6 +4,8 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  Calculator,
+  CalendarClock,
   BadgeCheck,
   Check,
   ChevronDown,
@@ -52,7 +54,7 @@ import { DictateButton } from '../../../components/ui/Dictate'
 import { RowMenu } from '../../../components/ui/RowMenu'
 import { NumInput } from '../../../components/ui/NumInput'
 import { AddressInput } from '../../../components/ui/AddressInput'
-import { LABOUR_GRADES, LINE_KINDS, QUOTE_STATUSES, UNITS, type CompanySettings, type LabourGrade, type LineKind, type Subcontractor, type SubRateUnit, type Quote, type QuoteAttachment, type QuoteStatus, type Unit } from '../../../types'
+import { LABOUR_GRADES, LINE_KINDS, PRELIM_BASES, QUOTE_STATUSES, UNITS, type PrelimBasis, type CompanySettings, type LabourGrade, type LineKind, type Subcontractor, type SubRateUnit, type Quote, type QuoteAttachment, type QuoteStatus, type Unit } from '../../../types'
 import { useAuth } from '../../../store/AuthContext'
 import { ClientPicker } from '../components/ClientPicker'
 import { paths } from '../paths'
@@ -69,6 +71,7 @@ import { useLoad } from '../../../hooks/useLoad'
 import { quoteWhatsAppMessage } from '../../../lib/whatsapp'
 import { FindPricesModal } from './FindPricesModal'
 import { ShoppingListModal } from './ShoppingListModal'
+import { applyPrelims, BUILD_UP_PARTS, costSplit, hasBuildUp, jobMonths, orderQty, PRELIM_LABEL, withBuildUp } from '../../../lib/qsCosting'
 import { WhereToShopCard } from './WhereToShopCard'
 import { SubcontractorModal, rateLabel } from '../subcontractors/SubcontractorsPage'
 
@@ -166,6 +169,9 @@ export function QuoteEditor() {
   const { data: productBook } = useLoad(() => productsApi.list().catch(() => []), [], 'products-book')
   // Material lines whose "buy at" row was opened by hand (a line that has a store shows it anyway).
   const [buyOpen, setBuyOpen] = useState<Set<string>>(new Set())
+  /* QS costing (Remus · Handover 9): lines whose build-up / preliminary row was opened by hand. */
+  const [buildOpen, setBuildOpen] = useState<Set<string>>(new Set())
+  const [prelimOpen, setPrelimOpen] = useState<Set<string>>(new Set())
   /** Each section's plan, by section name ('' = General). A section with none uses defaultStage. */
   const [stagePlans, setStagePlans] = useState<Map<string, StagePlan>>(new Map())
   const { currentUser } = useAuth()
@@ -212,10 +218,6 @@ export function QuoteEditor() {
     return () => window.removeEventListener('beforeunload', h)
   }, [dirty])
 
-  const totals = useMemo(
-    () => quoteTotals(lines, quote?.discount ?? 0, quote?.vat_rate ?? 15, quote?.management_fee_pct ?? 0),
-    [lines, quote?.discount, quote?.vat_rate, quote?.management_fee_pct],
-  )
   const groups = useMemo(() => groupBySection(lines), [lines])
   /** The sections as stages, in order, with what is saved for each (or the default). */
   const plans = useMemo(
@@ -223,6 +225,18 @@ export function QuoteEditor() {
     [groups, stagePlans],
   )
   const schedule = useMemo(() => scheduleStages(plans), [plans])
+  /*
+   * PRELIMINARIES (Remus · Handover 9): per-month lines take the job's months from the plan, % lines their share
+   * of the rest. What is shown, totalled and saved is this priced list; edits go to `lines` by key.
+   */
+  const priced = useMemo(() => applyPrelims(lines, schedule.totalDays), [lines, schedule.totalDays])
+  const pricedByKey = useMemo(() => new Map(priced.map((l) => [l.key, l])), [priced])
+  const totals = useMemo(
+    () => quoteTotals(priced, quote?.discount ?? 0, quote?.vat_rate ?? 15, quote?.management_fee_pct ?? 0),
+    [priced, quote?.discount, quote?.vat_rate, quote?.management_fee_pct],
+  )
+  const split = useMemo(() => costSplit(priced), [priced])
+  const months = jobMonths(schedule.totalDays)
 
   if (loading) return <Spinner page />
   if (!quote) return <ErrorBanner error={error ?? 'Quote not found'} />
@@ -273,7 +287,7 @@ export function QuoteEditor() {
     setLines((ls) =>
       ls.map((l) => {
         if (l.key !== key) return l
-        return applyLineEdit(l, p)
+        return withBuildUp(applyLineEdit(l, p))
       }),
     )
     setDirty(true)
@@ -358,7 +372,7 @@ export function QuoteEditor() {
   async function save(): Promise<boolean> {
     if (!quote) return false
     setError(null)
-    const keep = linesToSave(lines)
+    const keep = linesToSave(priced)
     const invalid = quoteValidationError(keep, Number(quote.discount || 0), Number(quote.vat_rate || 0), Number(quote.management_fee_pct || 0))
     if (invalid) {
       setError(invalid)
@@ -700,7 +714,7 @@ export function QuoteEditor() {
             */}
             <div className="@container space-y-3 bg-slate-50/60 p-3">
             {groups.map((g) => {
-              const sectionTotal = g.lines.reduce((s, l) => s + Number(l.quantity) * Number(l.unit_price), 0)
+              const sectionTotal = g.lines.reduce((s, x) => { const l = pricedByKey.get(x.key) ?? x; return s + Number(l.quantity) * Number(l.unit_price) }, 0)
               const key = stageKey(g.section)
               const folded = collapsed.has(key)
               const days = schedule.stages.find((s) => s.name === key)?.duration_days ?? 0
@@ -739,7 +753,10 @@ export function QuoteEditor() {
                   <div className="hidden grid-cols-[1fr_88px_64px_96px_64px_120px_36px] gap-2 px-4 pt-2 text-[11px] font-medium uppercase tracking-wide text-slate-400 @3xl:grid">
                     <span>Description</span><span>Unit</span><span className="text-right">Qty</span><span className="text-right">Cost</span><span className="text-right">Markup %</span><span className="text-right">Total</span><span />
                   </div>
-                  {g.lines.map((l) => {
+                  {g.lines.map((raw) => {
+                    const l = pricedByKey.get(raw.key) ?? raw
+                    const built = hasBuildUp(l)
+                    const autoQty = (l.prelim_basis === 'time' && months > 0) || l.prelim_basis === 'value'
                     const lineTotal = round2(Number(l.quantity) * Number(l.unit_price))
                     return (
                     <div key={l.key} className="grid grid-cols-2 gap-2 border-t border-slate-100 px-4 py-2.5 first:border-t-0 @lg:grid-cols-[88px_64px_96px_64px_1fr_36px] @lg:items-center @3xl:grid-cols-[1fr_88px_64px_96px_64px_120px_36px]">
@@ -813,11 +830,13 @@ export function QuoteEditor() {
                         title={l.kind === 'labour' ? 'Worker-days: 2 workers for 3 days is 6' : undefined}
                         value={l.quantity}
                         onValue={(n) => updateLine(l.key, { quantity: n })}
+                        disabled={autoQty}
                       />
                       </label>
                       <label className="@lg:contents">
                         <span className="label @lg:hidden">Cost per unit</span>
-                        <NumInput prefix="R" className="text-right" aria-label="Cost per unit" value={l.unit_cost} onValue={(n) => updateLine(l.key, { unit_cost: n })} />
+                        <NumInput prefix="R" className="text-right" aria-label="Cost per unit" value={l.unit_cost} onValue={(n) => updateLine(l.key, { unit_cost: n })}
+                          disabled={built || l.prelim_basis === 'value'} title={built ? 'Worked out from the rate build-up below' : l.prelim_basis === 'value' ? 'Worked out from the % of the job' : undefined} />
                       </label>
                       <label className="@lg:contents">
                         <span className="label @lg:hidden">Markup %</span>
@@ -839,6 +858,8 @@ export function QuoteEditor() {
                               { label: 'Find prices', icon: <Search size={14} />, onClick: () => setFindFor(l.key) },
                               { label: 'Where to buy', icon: <ShoppingCart size={14} />, onClick: () => setBuyOpen((s) => new Set(s).add(l.key)) },
                             ] : []),
+                            ...(!built && !buildOpen.has(l.key) ? [{ label: 'Rate build-up', icon: <Calculator size={14} />, onClick: () => setBuildOpen((s) => new Set(s).add(l.key)) }] : []),
+                            ...(!l.prelim_basis && !prelimOpen.has(l.key) ? [{ label: 'Preliminary', icon: <CalendarClock size={14} />, onClick: () => setPrelimOpen((s) => new Set(s).add(l.key)) }] : []),
                             ...(!showDetails(l) ? [{ label: 'Add details', icon: <ListPlus size={14} />, onClick: () => setDetailsOpen((s) => new Set(s).add(l.key)) }] : []),
                             { label: 'Move up', icon: <ArrowUp size={14} />, onClick: () => moveLine(l.key, -1) },
                             { label: 'Move down', icon: <ArrowDown size={14} />, onClick: () => moveLine(l.key, 1) },
@@ -872,10 +893,65 @@ export function QuoteEditor() {
                         </div>
                       )}
                       {/*
+                        RATE BUILD-UP (Remus · Handover 9, from the QS workbook): what one unit costs in labour, materials,
+                        plant and subcontractor. Filled, the cost per unit is their sum. Internal.
+                      */}
+                      {(built || buildOpen.has(l.key)) && (
+                        <div className="col-span-2 flex flex-wrap items-center gap-2 text-xs text-slate-500 @lg:col-span-full" data-testid="build-up">
+                          <span className="inline-flex items-center gap-1 font-medium text-slate-600"><Calculator size={13} /> Per {l.unit === 'sum' ? 'item' : l.unit}</span>
+                          {BUILD_UP_PARTS.map((p) => (
+                            <label key={p.key} className="inline-flex items-center gap-1">
+                              <span>{p.label}</span>
+                              <span className="w-24"><NumInput allowEmpty prefix="R" className="px-1.5 py-1 text-right text-xs" aria-label={`${p.label} per unit`}
+                                value={l[p.key] ?? null} onValue={(n) => updateLine(l.key, { [p.key]: n } as Partial<Line>)} /></span>
+                            </label>
+                          ))}
+                          <span className="tabular font-medium text-slate-700">= {formatZAR(l.unit_cost)}</span>
+                          <button type="button" className="text-slate-400 hover:text-red-600" onClick={() => {
+                            updateLine(l.key, { rate_labour: null, rate_material: null, rate_plant: null, rate_sub: null })
+                            setBuildOpen((s) => { const n = new Set(s); n.delete(l.key); return n })
+                          }}>Clear</button>
+                          <span className="text-slate-400">Only you see this.</span>
+                        </div>
+                      )}
+                      {/*
+                        PRELIMINARIES (Remus · Handover 9): site costs that are once-off, run per month of the job (the
+                        quantity follows the plan), or are a % of the rest of the job's cost.
+                      */}
+                      {(l.prelim_basis || prelimOpen.has(l.key)) && (
+                        <div className="col-span-2 flex flex-wrap items-center gap-2 text-xs text-slate-500 @lg:col-span-full" data-testid="prelim">
+                          <span className="inline-flex items-center gap-1 font-medium text-slate-600"><CalendarClock size={13} /> Preliminary</span>
+                          <select className="input w-auto px-1.5 py-1 text-xs" aria-label="Preliminary basis" value={l.prelim_basis ?? ''}
+                            onChange={(e) => {
+                              const basis = (e.target.value || null) as PrelimBasis | null
+                              updateLine(l.key, {
+                                prelim_basis: basis,
+                                ...(basis === 'time' ? { unit: 'sum' as Unit, ...(months > 0 ? {} : { quantity: Number(l.quantity) || 1 }) } : {}),
+                                ...(basis === 'value' ? { unit: 'sum' as Unit, prelim_value_pct: l.prelim_value_pct ?? 5 } : {}),
+                              })
+                              if (!basis) setPrelimOpen((s) => { const n = new Set(s); n.delete(l.key); return n })
+                            }}>
+                            <option value="">Not a preliminary</option>
+                            {PRELIM_BASES.map((b) => <option key={b} value={b}>{PRELIM_LABEL[b]}</option>)}
+                          </select>
+                          {l.prelim_basis === 'time' && (
+                            <span>{months > 0 ? `Cost per month × ${months} month${months === 1 ? '' : 's'} (from the plan)` : 'Cost per month × months. Plan the stages and the months fill in.'}</span>
+                          )}
+                          {l.prelim_basis === 'value' && (
+                            <>
+                              <span className="w-20"><NumInput suffix="%" className="px-1.5 py-1 text-right text-xs" aria-label="% of the job's cost"
+                                value={l.prelim_value_pct ?? 0} onValue={(n) => updateLine(l.key, { prelim_value_pct: n })} /></span>
+                              <span>of the rest of the job's cost</span>
+                            </>
+                          )}
+                          <span className="text-slate-400">Only you see this.</span>
+                        </div>
+                      )}
+                      {/*
                         WHERE TO BUY IT (migration 0020; Stephan: "which store ... the code ... the particulars of
                         the product"). Filled by Find prices' Use or typed; internal, read by the shopping list.
                       */}
-                      {(l.kind ?? 'material') === 'material' && (l.buy_store || buyOpen.has(l.key)) && (
+                      {(l.kind ?? 'material') === 'material' && (l.buy_store || l.pack_size || l.waste_pct || buyOpen.has(l.key)) && (
                         <div className="col-span-2 flex flex-wrap items-center gap-2 text-xs text-slate-500 @lg:col-span-full">
                           <span className="inline-flex items-center gap-1 font-medium text-slate-600"><ShoppingCart size={13} /> Buy at</span>
                           <input className="input w-36 px-1.5 py-1 text-xs" placeholder="Store, e.g. Leroy Merlin" aria-label="Store" title="Store"
@@ -886,10 +962,24 @@ export function QuoteEditor() {
                             value={l.buy_product ?? ''} onChange={(e) => updateLine(l.key, { buy_product: e.target.value })} />
                           <span className="w-28"><NumInput allowEmpty prefix="R" className="px-1.5 py-1 text-right text-xs" aria-label="Store price" title="Store price (incl. VAT)"
                             value={l.buy_price} onValue={(n) => updateLine(l.key, { buy_price: n, buy_checked_on: n == null ? null : todayYmd() })} /></span>
+                          {/* Buying in the store's units (Remus · Handover 9): waste, and what one pack holds. */}
+                          <span className="w-20"><NumInput allowEmpty suffix="%" className="px-1.5 py-1 text-right text-xs" aria-label="Waste %" title="Waste to allow, %"
+                            value={l.waste_pct ?? null} onValue={(n) => updateLine(l.key, { waste_pct: n })} /></span>
+                          <span className="inline-flex items-center gap-1">sold in
+                            <span className="w-20"><NumInput allowEmpty className="px-1.5 py-1 text-right text-xs" aria-label="Pack size" title={`How many ${l.unit} in what the store sells`}
+                              value={l.pack_size ?? null} onValue={(n) => updateLine(l.key, { pack_size: n })} /></span>
+                            {l.unit}
+                            <input className="input w-20 px-1.5 py-1 text-xs" placeholder="load, bag" aria-label="Pack name" title="What the store calls it: load, bag, roll"
+                              value={l.pack_unit ?? ''} onChange={(e) => updateLine(l.key, { pack_unit: e.target.value })} />
+                          </span>
+                          {(Number(l.waste_pct) > 0 || Number(l.pack_size) > 0) && (() => {
+                            const o = orderQty(Number(l.quantity), l.waste_pct, l.pack_size)
+                            return <span className="font-medium text-slate-700">Buy {o.packs != null ? `${o.packs} × ${l.pack_unit?.trim() || 'pack'}` : `${o.need} ${l.unit}`}</span>
+                          })()}
                           {l.buy_url && <a href={l.buy_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-brand-700 hover:underline">View <ExternalLink size={11} /></a>}
                           {l.buy_checked_on && <span className="text-slate-400">price seen {formatDate(l.buy_checked_on, 'd MMM')}</span>}
                           <button type="button" className="text-slate-400 hover:text-red-600" onClick={() => {
-                            updateLine(l.key, { buy_store: null, buy_code: null, buy_product: null, buy_url: null, buy_price: null, buy_checked_on: null })
+                            updateLine(l.key, { buy_store: null, buy_code: null, buy_product: null, buy_url: null, buy_price: null, buy_checked_on: null, waste_pct: null, pack_size: null, pack_unit: null })
                             setBuyOpen((s) => { const n = new Set(s); n.delete(l.key); return n })
                           }}>Clear</button>
                           <span className="text-slate-400">Only you see this.</span>
@@ -1011,9 +1101,11 @@ export function QuoteEditor() {
             <div className="mt-4 rounded-lg bg-slate-50 p-3 text-sm">
               <p className="mb-1.5 text-xs font-medium uppercase tracking-wide text-slate-500">Internal — not on quote</p>
               <div className="tabular space-y-1">
-                <div className="flex justify-between"><span className="text-slate-500">Materials</span><span>{formatZAR(totals.costByKind.material)}</span></div>
-                <div className="flex justify-between"><span className="text-slate-500">Labour</span><span>{formatZAR(totals.costByKind.labour)}</span></div>
-                <div className="flex justify-between"><span className="text-slate-500">Subcontractors</span><span>{formatZAR(totals.costByKind.subcontractor)}</span></div>
+                {/* Split by each line's build-up where it has one, else by its kind (Remus · Handover 9). */}
+                <div className="flex justify-between"><span className="text-slate-500">Materials</span><span>{formatZAR(split.material)}</span></div>
+                <div className="flex justify-between"><span className="text-slate-500">Labour</span><span>{formatZAR(split.labour)}</span></div>
+                {split.plant > 0 && <div className="flex justify-between"><span className="text-slate-500">Plant</span><span>{formatZAR(split.plant)}</span></div>}
+                <div className="flex justify-between"><span className="text-slate-500">Subcontractors</span><span>{formatZAR(split.subcontractor)}</span></div>
                 <div className="flex justify-between border-t border-slate-200 pt-1"><span className="text-slate-500">Total cost</span><span>{formatZAR(totals.estimatedCost)}</span></div>
                 <div className="flex justify-between"><span className="text-slate-500">Markup</span><span>{formatZAR(round2(totals.subtotal - totals.estimatedCost))}</span></div>
                 <div className="flex justify-between"><span className="text-slate-500">Management fee</span><span>{formatZAR(totals.managementFee)}</span></div>
@@ -1049,7 +1141,7 @@ export function QuoteEditor() {
         </div>
       </div>
 
-      <ShoppingListModal open={shopping} onClose={() => setShopping(false)} title={`${quote.number ?? 'Quote'}${quote.title ? ` ${quote.title}` : ''}`} lines={lines} />
+      <ShoppingListModal open={shopping} onClose={() => setShopping(false)} title={`${quote.number ?? 'Quote'}${quote.title ? ` ${quote.title}` : ''}`} lines={priced} />
 
       {findFor && (() => {
         const line = lines.find((x) => x.key === findFor)

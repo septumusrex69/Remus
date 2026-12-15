@@ -1,3 +1,44 @@
+# Remus · Handover 10 (written 15 Dec 2026 by the Remus · Handover 9 session)
+
+For the next Claude Code session on `septumusrex69/Remus`. Read `CLAUDE.md`, then this file. **You are the Remus ·
+Handover 10 session**: say so on every reply and commit (`Remus H10: ...`), and write Handover 11 at the top before
+you finish.
+
+## Start here (15 Dec 2026, end of Remus · Handover 9)
+
+**Branch `claude/qs-costing`**, made from `claude/new-session-z0vgkh` (902ed00, the H8 Raptor batch, 7 Nov). NOT on
+`main`/live. Note `main` is still c36b50d: the H8 Raptor batch (migrations 0043-0051, applied live) never went live
+either, so going live means fast-forwarding `main` to this branch, which carries both.
+
+**QS COSTING (built this session).** Stephan showed a friend's quantity-surveyor workbook (ContraQS, "House
+Grobbelaar", R9.72m) and said "You can build everything in." Four pieces, arithmetic in `src/lib/qsCosting.ts`
+(+ `qsCosting.test.ts`):
+1. **Rate build-up** on a quote line (line menu -> "Rate build-up"): labour / materials / plant / subcontractor per
+   unit; the cost per unit becomes their sum and is locked. The Totals card's internal split now comes from
+   `costSplit` (build-up where present, else the line's kind) and shows Plant when there is any.
+2. **Preliminaries** (line menu -> "Preliminary"): fixed, per month of the job (quantity = job months from the plan,
+   working days / 21.67, locked), or a % of the rest of the quote's cost (cost locked, quantity 1). The editor prices
+   with `applyPrelims` and saves that priced list.
+3. **Buying in ordering units**: on a material line's "Buy at" row, waste % and "sold in N <unit> <load/bag>"; it
+   shows "Buy 21 × load". The shopping list (`shoppingList.ts` buyLabel/buyCount) counts packs; with a pack size the
+   store price is taken as one pack's price.
+4. **Progress claims**: project page tab "Progress claims" (money people only, `projects/ClaimsTab.tsx`). Each claim
+   copies the quote's lines (plus management fee, discount and approved variations) with % done to date; it asks for
+   done-to-date less the claim before, less retention, plus VAT; "Make invoice" writes a draft invoice and links it.
+   Lines across claims match by section + wording (`claimKey`), because saving a quote gives its lines new ids.
+
+**DATABASE: migration `0052_qs_costing.sql` is NOT applied.** Applying it to the live database was blocked in the
+session pending Stephan's say-so. It is additive only (9 nullable columns on quote_items, a check constraint, two new
+tables with invoices' policies). Until it is applied: the Progress claims tab errors, and saving a quote line that
+uses build-up / preliminary / waste / pack fails (lines that use none save as before, since `qsColumns` only sends
+fields in use). Apply it, then try the preview.
+
+Checks: `tsc -b`, all 45 test files (322 tests), `vite build`, oxlint (no errors). **Not looked at in a browser**
+(needs the migration and a sign-in): check the quote editor rows at 390 / 820 / 1280 wide, and a claim end to end.
+
+Raptor not checked this session (nothing in Raptor does QS costing; this was built new, in Remus's existing quote
+editor and record-tab patterns).
+
 # Remus · Handover 9 (written 4 Nov 2026 by the Remus · Handover 8 session)
 
 For the next Claude Code session on `septumusrex69/Remus`. Read `CLAUDE.md` (the standing rules), then this file, then do

@@ -268,6 +268,52 @@ export interface QuoteItem {
   buy_url: string | null
   buy_price: number | null
   buy_checked_on: string | null
+  /*
+   * QS COSTING (migration 0052, Remus · Handover 9). RATE BUILD-UP: what one unit costs in labour, materials,
+   * plant and subcontractor; when any is set, unit_cost is their sum (lib/qsCosting.ts withBuildUp).
+   */
+  rate_labour?: number | null
+  rate_material?: number | null
+  rate_plant?: number | null
+  rate_sub?: number | null
+  /** PRELIMINARIES: fixed lump sum, per month of the job (quantity follows the plan), or a % of the rest's cost. */
+  prelim_basis?: PrelimBasis | null
+  prelim_value_pct?: number | null
+  /** BUYING: waste allowed, and what the store sells (6 = a 6 m³ load, called "load"). */
+  waste_pct?: number | null
+  pack_size?: number | null
+  pack_unit?: string | null
+}
+
+export const PRELIM_BASES = ['fixed', 'time', 'value'] as const
+export type PrelimBasis = (typeof PRELIM_BASES)[number]
+
+/** A progress claim on a job (migration 0052): how far each quoted line is, claim by claim. */
+export interface ProgressClaim {
+  id: ID
+  project_id: ID
+  number: number
+  claim_date: string
+  retention_pct: number
+  vat_rate: number
+  notes: string | null
+  invoice_id: ID | null
+  created_by: ID | null
+  created_at: string
+}
+
+export interface ProgressClaimLine {
+  id: ID
+  claim_id: ID
+  source: 'quote' | 'variation'
+  quote_item_id: ID | null
+  variation_id: ID | null
+  section: string | null
+  description: string
+  contract_amount: number
+  /** Done to date, 0-100, cumulative (not this claim's share). */
+  pct_complete: number
+  sort_order: number
 }
 
 export interface QuoteTotalsRow {

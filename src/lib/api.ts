@@ -9,10 +9,12 @@ import { creditFor, type SlipReturn } from './slipReturns'
 import type { DayPhotoRow } from './dayPhotos'
 import { supabase, BRANDING_BUCKET, QUOTE_FILES_BUCKET, RECEIPTS_BUCKET } from './supabase'
 import { quoteTotals } from './quoteMath'
-import { formatZAR } from './format'
+import { formatZAR, round2 } from './format'
 import { stagesFromQuote } from './projectPlan'
 import { compressImage } from './image'
 import type {
+  ProgressClaim,
+  ProgressClaimLine,
   Activity,
   BankAccount,
   BankStatement,
@@ -250,7 +252,10 @@ export function clientLabel(dir: ClientDirectory | null, ref: { company_id: ID |
 // ---------- Quotes ----------
 
 const QUOTE_NUM: (keyof Quote)[] = ['discount', 'vat_rate', 'management_fee_pct', 'approved_total', 'deposit_pct']
-const ITEM_NUM: (keyof QuoteItem)[] = ['quantity', 'unit_cost', 'markup_pct', 'unit_price', 'sort_order', 'buy_price']
+const ITEM_NUM: (keyof QuoteItem)[] = [
+  'quantity', 'unit_cost', 'markup_pct', 'unit_price', 'sort_order', 'buy_price',
+  'rate_labour', 'rate_material', 'rate_plant', 'rate_sub', 'prelim_value_pct', 'waste_pct', 'pack_size',
+]
 export const quotes = crud<Quote>('quotes', QUOTE_NUM)
 
 export async function listQuoteTotals(): Promise<Map<ID, QuoteTotalsRow>> {
@@ -271,6 +276,20 @@ export type QuoteItemDraft = Omit<QuoteItem, 'id' | 'quote_id'> & { id?: ID }
  * Replaces a quote's lines with the given list. The new rows go in first and the old ones are
  * removed after, so a failed insert never leaves the quote empty.
  */
+const numOrNull = (v: unknown) => (v == null || v === '' || Number.isNaN(Number(v)) ? null : Number(v))
+
+/** The QS-costing columns of a line (migration 0052), only those in use. */
+function qsColumns(it: QuoteItemDraft): Record<string, unknown> {
+  const out: Record<string, unknown> = {
+    rate_labour: numOrNull(it.rate_labour), rate_material: numOrNull(it.rate_material),
+    rate_plant: numOrNull(it.rate_plant), rate_sub: numOrNull(it.rate_sub),
+    prelim_basis: it.prelim_basis ?? null, prelim_value_pct: it.prelim_basis === 'value' ? numOrNull(it.prelim_value_pct) : null,
+    waste_pct: numOrNull(it.waste_pct), pack_size: numOrNull(it.pack_size), pack_unit: it.pack_unit?.trim() || null,
+  }
+  for (const k of Object.keys(out)) if (out[k] === null) delete out[k]
+  return out
+}
+
 export async function saveQuoteItems(quoteId: ID, items: QuoteItemDraft[]): Promise<QuoteItem[]> {
   const old = unwrap<{ id: ID }[]>(await supabase.from('quote_items').select('id').eq('quote_id', quoteId))
   let saved: QuoteItem[] = []
@@ -296,6 +315,8 @@ export async function saveQuoteItems(quoteId: ID, items: QuoteItemDraft[]): Prom
       buy_url: it.buy_url?.trim() || null,
       buy_price: it.buy_price == null || Number.isNaN(Number(it.buy_price)) ? null : Number(it.buy_price),
       buy_checked_on: it.buy_checked_on ?? null,
+      // QS costing (0052). Sent only when set, so saving works the same before the columns exist.
+      ...qsColumns(it),
     }))
     saved = unwrap<QuoteItem[]>(await supabase.from('quote_items').insert(rows).select('*'))
   }
@@ -1358,4 +1379,30 @@ export async function saveDayPhotos(rows: DayPhotoRow[], approveBy: ID | null): 
   }))
   const saved = unwrap<DayPhotoRow[]>(await supabase.from('day_photos').upsert(payload, { onConflict: 'day' }).select('*'))
   return saved.map((r) => nums(r, DAY_NUMS))
+}
+
+// ---------- Progress claims (migration 0052, Remus · Handover 9) ----------
+
+export const progressClaims = crud<ProgressClaim>('progress_claims', ['number', 'retention_pct', 'vat_rate'], 'number', true)
+
+const CLAIM_LINE_NUM: (keyof ProgressClaimLine)[] = ['contract_amount', 'pct_complete', 'sort_order']
+export type ClaimLineDraft = Omit<ProgressClaimLine, 'id' | 'claim_id' | 'sort_order'>
+
+export async function listClaimLines(claimIds: ID[]): Promise<ProgressClaimLine[]> {
+  if (!claimIds.length) return []
+  const rows = unwrap<ProgressClaimLine[]>(await supabase.from('progress_claim_lines').select('*').in('claim_id', claimIds).order('sort_order'))
+  return rows.map((r) => nums(r, CLAIM_LINE_NUM))
+}
+
+/** Replaces a claim's lines: the new ones go in first, the old ones come out after (as saveQuoteItems). */
+export async function saveClaimLines(claimId: ID, lines: ClaimLineDraft[]): Promise<void> {
+  const old = unwrap<{ id: ID }[]>(await supabase.from('progress_claim_lines').select('id').eq('claim_id', claimId))
+  if (lines.length) {
+    unwrap(await supabase.from('progress_claim_lines').insert(lines.map((l, i) => ({
+      claim_id: claimId, sort_order: i, source: l.source, quote_item_id: l.quote_item_id, variation_id: l.variation_id,
+      section: l.section || null, description: l.description, contract_amount: round2(Number(l.contract_amount) || 0),
+      pct_complete: Math.min(100, Math.max(0, round2(Number(l.pct_complete) || 0))),
+    }))))
+  }
+  if (old.length) unwrap(await supabase.from('progress_claim_lines').delete().in('id', old.map((r) => r.id)))
 }

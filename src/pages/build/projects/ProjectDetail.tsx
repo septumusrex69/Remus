@@ -53,6 +53,7 @@ import { LazyCategoryBarChart } from '../components/LazyCharts'
 import { useVatRate } from '../BuildContext'
 import { ProjectFormModal } from './ProjectFormModal'
 import { PlanTab } from './PlanTab'
+import { ClaimsTab } from './ClaimsTab'
 import { JobScorecard } from './JobScorecard'
 import { ProgressDial } from '../../../components/ui/ProgressDial'
 import { projectProgress } from '../../../lib/projectProgress'
@@ -65,8 +66,8 @@ import { RecordActivity } from '../activities/RecordActivity'
 
 import { DocumentsTab } from '../../../components/documents/DocumentsTab'
 
-type Tab = 'overview' | 'quote' | 'plan' | 'expenses' | 'invoices' | 'variations' | 'diary' | 'schedule' | 'tasks' | 'activity' | 'documents'
-const MONEY_TABS: Tab[] = ['expenses', 'invoices', 'variations']
+type Tab = 'overview' | 'quote' | 'plan' | 'expenses' | 'invoices' | 'claims' | 'variations' | 'diary' | 'schedule' | 'tasks' | 'activity' | 'documents'
+const MONEY_TABS: Tab[] = ['expenses', 'invoices', 'claims', 'variations']
 
 /** Runs a click action, reporting any failure to the page's error banner. */
 type Act = (fn: () => Promise<unknown>) => Promise<void>
@@ -196,6 +197,8 @@ export function ProjectDetail() {
           { id: 'plan', label: 'Plan & crew', count: data.stages.length },
           { id: 'expenses', label: 'Expenses', count: data.exp.length },
           { id: 'invoices', label: 'Invoices & payments', count: data.inv.length },
+          // Remus · Handover 9: progress claims by % complete (ClaimsTab).
+          { id: 'claims', label: 'Progress claims' },
           { id: 'variations', label: 'Variations', count: data.vars.length },
           { id: 'diary', label: 'Site diary', count: data.entries.length },
           { id: 'schedule', label: 'Events', count: data.events.length },
@@ -212,6 +215,7 @@ export function ProjectDetail() {
       {tab === 'plan' && <PlanTab project={project} quote={data.quote} onProjectChanged={reload} />}
       {tab === 'expenses' && <ExpensesTab projectId={project.id} rows={data.exp} projects={data.allProjects} linked={data.linked} reload={reload} act={act} />}
       {tab === 'invoices' && <InvoicesTab data={data} reload={reload} act={act} />}
+      {tab === 'claims' && <ClaimsTab project={project} quote={data.shownQuote} variations={data.vars} invoices={data.inv} reload={reload} />}
       {tab === 'variations' && <VariationsTab projectId={project.id} rows={data.vars} reload={reload} act={act} />}
       {tab === 'diary' && <DiaryTab projectId={project.id} rows={data.entries} projects={data.allProjects} reload={reload} />}
       {tab === 'schedule' && <ScheduleTab data={data} reload={reload} />}
