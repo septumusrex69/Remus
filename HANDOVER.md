@@ -6,9 +6,8 @@ you finish.
 
 ## Start here (15 Dec 2026, end of Remus · Handover 9)
 
-**Branch `claude/qs-costing`**, made from `claude/new-session-z0vgkh` (902ed00, the H8 Raptor batch, 7 Nov). NOT on
-`main`/live. Note `main` is still c36b50d: the H8 Raptor batch (migrations 0043-0051, applied live) never went live
-either, so going live means fast-forwarding `main` to this branch, which carries both.
+**LIVE (Stephan: "Push to main", 15 Dec):** `main` fast-forwarded c36b50d -> 2648a5f, i.e. the H8 Raptor batch
+(0043-0051) AND the QS costing below. Production deploy READY. Work from branch `claude/qs-costing`.
 
 **QS COSTING (built this session).** Stephan showed a friend's quantity-surveyor workbook (ContraQS, "House
 Grobbelaar", R9.72m) and said "You can build everything in." Four pieces, arithmetic in `src/lib/qsCosting.ts`
