@@ -58,7 +58,7 @@ export function QuoteDraftModal({ open, onClose, quoteId, photoCount, defaultBri
         <p className="text-slate-500">
           {photoCount > 0
             ? `Claude will also look at the ${photoCount === 1 ? 'photo' : `${Math.min(photoCount, 6)} photos`} on this quote${photoCount > 6 ? ' (the first 6)' : ''}.`
-            : 'Tip: add site photos under Renders, photos &amp; documents first, and Claude will quote from them too.'}
+            : 'Tip: add site photos under Renders, photos & documents first, and Claude will quote from them too.'}
         </p>
         <ul className="list-disc space-y-1 pl-5 text-xs text-slate-500">
           <li>The lines are added to this quote with your markup. Nothing is sent to the client.</li>
