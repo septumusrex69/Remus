@@ -26,11 +26,11 @@ Grobbelaar", R9.72m) and said "You can build everything in." Four pieces, arithm
    done-to-date less the claim before, less retention, plus VAT; "Make invoice" writes a draft invoice and links it.
    Lines across claims match by section + wording (`claimKey`), because saving a quote gives its lines new ids.
 
-**DATABASE: migration `0052_qs_costing.sql` is NOT applied.** Applying it to the live database was blocked in the
+**DATABASE: migration `0052_qs_costing.sql` APPLIED to live 15 Dec (Stephan: "push everything to main").** (Was: Applying it to the live database was blocked in the
 session pending Stephan's say-so. It is additive only (9 nullable columns on quote_items, a check constraint, two new
 tables with invoices' policies). Until it is applied: the Progress claims tab errors, and saving a quote line that
 uses build-up / preliminary / waste / pack fails (lines that use none save as before, since `qsColumns` only sends
-fields in use). Apply it, then try the preview.
+fields in use).)
 
 **Also this session:** quote lines made easier to read (where-to-buy and build-up fold to one line; tap to edit in a
 labelled panel); Totals card has **Markup (all lines)**: shows the shared markup or "mixed", typing sets every line
