@@ -32,6 +32,10 @@ tables with invoices' policies). Until it is applied: the Progress claims tab er
 uses build-up / preliminary / waste / pack fails (lines that use none save as before, since `qsColumns` only sends
 fields in use). Apply it, then try the preview.
 
+**Also this session:** quote lines made easier to read (where-to-buy and build-up fold to one line; tap to edit in a
+labelled panel); Totals card has **Markup (all lines)**: shows the shared markup or "mixed", typing sets every line
+(replaced the ghost "Set markup" button and its browser prompt). Defaults stay in Settings -> Quotes & Invoices.
+
 Checks: `tsc -b`, all 45 test files (322 tests), `vite build`, oxlint (no errors). **Not looked at in a browser**
 (needs the migration and a sign-in): check the quote editor rows at 390 / 820 / 1280 wide, and a claim end to end.
 

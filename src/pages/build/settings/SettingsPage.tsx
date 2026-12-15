@@ -357,7 +357,7 @@ function QuotesTab() {
         <Field label="Junior worker, cost per day (R)">
           <NumInput prefix="R" value={form.labour_day_rate_junior ?? 0} onValue={(n) => set('labour_day_rate_junior', n)} />
         </Field>
-        <Field label="Markup on materials (%)" hint="Starting markup for a new line of each kind.">
+        <Field label="Markup on materials (%)" hint="Starting markup for a new line of each kind. On a quote, Totals → Markup (all lines) changes every line at once.">
           <NumInput suffix="%" value={form.markup_material ?? 20} onValue={(n) => set('markup_material', n)} />
         </Field>
         <Field label="Markup on labour (%)">

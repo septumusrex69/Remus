@@ -243,6 +243,11 @@ export function QuoteEditor() {
     [priced, quote?.discount, quote?.vat_rate, quote?.management_fee_pct],
   )
   const split = useMemo(() => costSplit(priced), [priced])
+  /** The markup every line shares, or null when they differ (shown as "mixed"). */
+  const commonMarkup = useMemo(() => {
+    const ms = [...new Set(priced.filter((l) => l.description.trim()).map((l) => Number(l.markup_pct)))]
+    return ms.length === 1 ? ms[0] : null
+  }, [priced])
   const months = jobMonths(schedule.totalDays)
 
   if (loading) return <Spinner page />
@@ -363,10 +368,8 @@ export function QuoteEditor() {
     setDirty(true)
   }
 
-  function applyMarkupToAll() {
-    const v = window.prompt('Markup % to apply to every line', String(kindMarkup('material', settings)))
-    if (v === null || v.trim() === '') return
-    const m = Number(v)
+  /** Sets one markup on every line (the Totals card's "Markup (all lines)"). */
+  function setMarkupAll(m: number) {
     if (!Number.isFinite(m) || Math.abs(m) > MAX_MARKUP_PCT) {
       setError(`Markup must be a number between -${MAX_MARKUP_PCT} and ${MAX_MARKUP_PCT}%.`)
       return
@@ -695,7 +698,6 @@ export function QuoteEditor() {
                     {collapsed.size >= groups.length ? 'Open all' : 'Fold all'}
                   </Button>
                 )}
-                <Button size="sm" variant="ghost" onClick={applyMarkupToAll}>Set markup</Button>
                 <Button size="sm" onClick={addSection}><Plus size={13} /> Section</Button>
               </>
             }
@@ -1097,6 +1099,18 @@ export function QuoteEditor() {
           <Card title="Totals">
             <dl className="tabular space-y-2 text-sm">
               <div className="flex justify-between"><dt className="text-slate-500">Subtotal</dt><dd>{formatZAR(totals.subtotal)}</dd></div>
+              {/*
+                MARKUP FOR THE WHOLE QUOTE (Remus · Handover 9, Stephan 15 Dec: "there should be an overall one that you can
+                change"). Shows the markup when every line has the same one, blank ("mixed") when they differ; typing a
+                number sets it on every line. Each line can still be changed on its own afterwards. New lines start from
+                Settings -> Labour and markup.
+              */}
+              <div className="flex items-center gap-2">
+                <dt className="flex-1 text-slate-500">Markup <span className="text-xs text-slate-400">(all lines)</span></dt>
+                <span className="w-20"><NumInput allowEmpty suffix="%" className="py-1 text-right" placeholder="mixed" value={commonMarkup}
+                  onValue={(n) => { if (n != null) setMarkupAll(n) }} aria-label="Markup % on every line" title="Sets this markup on every line. Lines can still differ after." /></span>
+                <dd className="w-28 text-right whitespace-nowrap text-slate-400">{formatZAR(round2(totals.subtotal - totals.estimatedCost))}</dd>
+              </div>
               <div className="flex items-center gap-2">
                 <dt className="flex-1 text-slate-500">Management fee</dt>
                 <span className="w-20"><NumInput suffix="%" className="py-1 text-right" value={quote.management_fee_pct} onValue={(n) => patchQuote({ management_fee_pct: Math.min(100, Math.max(0, n)) })} aria-label="Management fee %" /></span>
