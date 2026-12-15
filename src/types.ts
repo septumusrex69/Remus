@@ -1,3 +1,4 @@
+import type { ClientDetail } from './lib/quoteClientLines'
 /**
  * Row types for Remus. Field names are the database column names (snake_case), so the data
  * layer in lib/api.ts needs no mapping. Shared tables (profiles, companies, contacts) use the
@@ -174,6 +175,8 @@ export interface Quote extends ClientRef {
   approved_at: string | null
   approved_by: ID | null
   approved_total: number | null
+  /** What the client's copy shows (migration 0052, Remus · Handover 9): every line, grouped, or section totals. */
+  client_detail?: ClientDetail
   sent_at: string | null
   sent_to: string | null
   /** Accepted by the client themselves on the portal (0042): when, the name they typed, and 'portal'. */

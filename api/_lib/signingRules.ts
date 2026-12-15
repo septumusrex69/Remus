@@ -118,7 +118,7 @@ export function rand(n: number): string {
 export function quoteSigningText(q: {
   number: string | null; title: string; site_address: string | null; issue_date: string | null; valid_until: string | null
   scope?: string | null; terms?: string | null; client: string
-  items: { section: string | null; description: string; quantity: number; unit: string; unit_price: number }[]
+  items: { section: string | null; description: string; details?: string | null; quantity: number; unit: string; unit_price: number; lump?: boolean }[]
   totals: { totalExcl: number; vat: number; totalIncl: number; vatRate: number }
 }): string {
   const lines: string[] = [
@@ -139,6 +139,12 @@ export function quoteSigningText(q: {
       if (section) lines.push(`**${section}**`)
     }
     const amount = Math.round(Number(i.quantity) * Number(i.unit_price) * 100) / 100
+    if (i.lump) {
+      // A folded line (Grouped / Totals only): its amount, and what it holds.
+      lines.push(`- ${i.description.trim()}: ${rand(amount)}`)
+      for (const d of (i.details ?? '').split('\n').map((x) => x.trim()).filter(Boolean)) lines.push(`  - ${d}`)
+      continue
+    }
     lines.push(`- ${i.description.trim() || '(no description)'}: ${Number(i.quantity)} ${i.unit} at ${rand(Number(i.unit_price))} = ${rand(amount)}`)
   }
   lines.push('', '## Total')

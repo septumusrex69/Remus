@@ -12,6 +12,7 @@ import { Button, ErrorBanner, Spinner } from '../../../components/ui'
 import { paths } from '../paths'
 import { useBuild } from '../BuildContext'
 import type { QuoteItem } from '../../../types'
+import { clientDetailOf, clientRows, type ClientRow } from '../../../lib/quoteClientLines'
 
 /** Quantity with up to 3 decimals, formatted like formatZAR amounts ("1 250.5": space thousands, point decimal). */
 function formatQty(n: number): string {
@@ -66,16 +67,17 @@ export function QuoteDocument({ id, setTitle }: { id: string; setTitle?: boolean
     }
   }, [data?.quote, settings?.name, setTitle])
 
+  /* Folded as the quote says (Remus · Handover 9): every line, grouped, or one line per section (lib/quoteClientLines). */
   const groups = useMemo(() => {
-    const g: { section: string | null; items: QuoteItem[] }[] = []
-    for (const it of (data?.items ?? []).filter((x) => !isPlaceholder(x))) {
+    const g: { section: string | null; items: (ClientRow & { id: string })[] }[] = []
+    clientRows((data?.items ?? []).filter((x) => !isPlaceholder(x)), clientDetailOf(data?.quote?.client_detail)).forEach((it, n) => {
       const s = it.section || null
       let grp = g.find((x) => x.section === s)
       if (!grp) g.push((grp = { section: s, items: [] }))
-      grp.items.push(it)
-    }
+      grp.items.push({ ...it, id: String(n) })
+    })
     return g
-  }, [data?.items])
+  }, [data?.items, data?.quote?.client_detail])
 
   if (loading && !data) return <Spinner />
   if (!data?.quote) return <ErrorBanner error={error ?? 'Quote not found'} />
@@ -161,9 +163,9 @@ export function QuoteDocument({ id, setTitle }: { id: string; setTitle?: boolean
                     {it.description}
                     {it.details?.trim() && <p className="whitespace-pre-line text-[11px] leading-snug text-slate-500">{it.details.trim()}</p>}
                   </td>
-                  <td className="tabular py-1.5 px-2 text-right">{formatQty(Number(it.quantity))}</td>
-                  <td className="py-1.5 px-2">{it.unit}</td>
-                  <td className="tabular py-1.5 px-2 text-right">{formatZAR(it.unit_price)}</td>
+                  <td className="tabular py-1.5 px-2 text-right">{it.lump ? '' : formatQty(Number(it.quantity))}</td>
+                  <td className="py-1.5 px-2">{it.lump ? '' : it.unit}</td>
+                  <td className="tabular py-1.5 px-2 text-right">{it.lump ? '' : formatZAR(it.unit_price)}</td>
                   <td className="tabular py-1.5 pl-2 text-right">{formatZAR(round2(Number(it.quantity) * Number(it.unit_price)))}</td>
                 </tr>
               ))}

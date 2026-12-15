@@ -71,6 +71,7 @@ import { useLoad } from '../../../hooks/useLoad'
 import { quoteWhatsAppMessage } from '../../../lib/whatsapp'
 import { FindPricesModal } from './FindPricesModal'
 import { ShoppingListModal } from './ShoppingListModal'
+import { CLIENT_DETAILS, clientDetailOf, type ClientDetail } from '../../../lib/quoteClientLines'
 import { applyPrelims, BUILD_UP_PARTS, costSplit, hasBuildUp, jobMonths, orderQty, PRELIM_LABEL, withBuildUp } from '../../../lib/qsCosting'
 import { WhereToShopCard } from './WhereToShopCard'
 import { SubcontractorModal, rateLabel } from '../subcontractors/SubcontractorsPage'
@@ -116,6 +117,12 @@ function blankLine(section: string | null, kind: LineKind, s: CompanySettings | 
 }
 
 const stageKey = (section: string | null) => section ?? ''
+
+const CLIENT_DETAIL_LABEL: Record<ClientDetail, { name: string; hint: string }> = {
+  detailed: { name: 'Every line', hint: 'Each line with its quantity, rate and amount.' },
+  grouped: { name: 'Grouped', hint: 'Per section: one Materials line listing what goes in, and one Labour line.' },
+  simple: { name: 'Totals only', hint: 'One line per section with its total.' },
+}
 
 /** "21 × load" or "120.12 m³" when waste or a pack size changes what is bought; else nothing. */
 function buyNote(l: Pick<Line, 'quantity' | 'unit' | 'waste_pct' | 'pack_size' | 'pack_unit'>): string | null {
@@ -404,6 +411,8 @@ export function QuoteEditor() {
         notes: quote.notes,
         terms: quote.terms,
         discount: Number(quote.discount || 0),
+        // Sent only once the column exists (migration 0052), so saving works before it.
+        ...(quote.client_detail ? { client_detail: quote.client_detail } : {}),
         vat_rate: Number(quote.vat_rate || 0),
         management_fee_pct: Number(quote.management_fee_pct || 0),
         deposit_pct: Math.min(100, Math.max(0, Number(quote.deposit_pct ?? 50))),
@@ -1133,6 +1142,22 @@ export function QuoteEditor() {
                 <dd className="w-28 text-right whitespace-nowrap">{formatZAR(round2((totals.totalIncl * Number(quote.deposit_pct || 0)) / 100))}</dd>
               </div>
             </dl>
+            {/*
+              WHAT THE CLIENT SEES (Remus · Handover 9): every line, grouped per section (one Materials line listing
+              the materials, one Labour line), or one total per section. The lines here stay as they are.
+            */}
+            <div className="mt-4 border-t border-slate-100 pt-3" data-testid="client-detail">
+              <div className="mb-1.5 text-xs font-medium text-slate-600">The client sees</div>
+              <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1 text-xs">
+                {CLIENT_DETAILS.map((d) => (
+                  <button key={d} type="button" onClick={() => patchQuote({ client_detail: d })}
+                    className={`rounded-md px-2 py-1.5 font-medium ${clientDetailOf(quote.client_detail) === d ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>
+                    {CLIENT_DETAIL_LABEL[d].name}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1.5 text-xs text-slate-500">{CLIENT_DETAIL_LABEL[clientDetailOf(quote.client_detail)].hint}</p>
+            </div>
             {settings && !settings.vat_registered && Number(quote.vat_rate) > 0 && (
               <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
                 The company is not registered for VAT (Settings), but this quote charges {Number(quote.vat_rate)}%.{' '}

@@ -11,6 +11,10 @@
 -- 4. PROGRESS CLAIMS: how far along each quoted line (and each approved variation) is, claim by claim; a claim is
 --    the value done to date less what earlier claims took, less retention, and can become a draft invoice.
 --
+-- 5. WHAT THE CLIENT SEES (quotes.client_detail): 'detailed' every line, 'grouped' materials and labour folded per
+--    section, 'simple' one line per section. Quotes made before this keep 'detailed'; new quotes start 'grouped'
+--    (Stephan: "by default, count it together").
+--
 -- Policies copy invoices' (members only, money people read, writers write).
 -- ============================================================================
 alter table public.quote_items add column if not exists rate_labour numeric(14,2);
@@ -23,11 +27,22 @@ alter table public.quote_items add column if not exists waste_pct numeric(7,2);
 alter table public.quote_items add column if not exists pack_size numeric(14,3);
 alter table public.quote_items add column if not exists pack_unit text;
 
+alter table public.quotes add column if not exists client_detail text not null default 'detailed';
+alter table public.quotes alter column client_detail set default 'grouped';
+
 do $$
 begin
   if not exists (select 1 from pg_constraint where conname = 'quote_items_prelim_basis_check') then
     alter table public.quote_items add constraint quote_items_prelim_basis_check
       check (prelim_basis is null or prelim_basis in ('fixed', 'time', 'value'));
+  end if;
+end $$;
+
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'quotes_client_detail_check') then
+    alter table public.quotes add constraint quotes_client_detail_check
+      check (client_detail in ('detailed', 'grouped', 'simple'));
   end if;
 end $$;
 

@@ -1,3 +1,4 @@
+import { clientDetailOf, clientRows, type ClientItemIn } from './quoteClientLines.js'
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { requireCaller } from './auth.js'
@@ -103,10 +104,12 @@ async function clientNameOf(db: SupabaseClient, ref: { company_id: string | null
 async function quoteWords(db: SupabaseClient, quoteId: string): Promise<{ text: string; quote: Record<string, unknown>; totalExcl: number; client: string } | null> {
   const [{ data: quote }, { data: items }] = await Promise.all([
     db.from('quotes').select('*').eq('id', quoteId).maybeSingle(),
-    db.from('quote_items').select('section, description, quantity, unit, unit_price').eq('quote_id', quoteId).order('sort_order'),
+    db.from('quote_items').select('*').eq('quote_id', quoteId).order('sort_order'),
   ])
   if (!quote) return null
-  const rows = (items ?? []) as { section: string | null; description: string; quantity: number; unit: string; unit_price: number }[]
+  const all = (items ?? []) as ClientItemIn[]
+  // The signing page shows the client what the PDF shows (Remus · Handover 9): folded as the quote says.
+  const rows = clientRows(all, clientDetailOf((quote as { client_detail?: unknown }).client_detail))
   const raw = rows.reduce((s, i) => s + Number(i.quantity) * Number(i.unit_price), 0)
   const fee = round2((raw * Number(quote.management_fee_pct || 0)) / 100)
   const rawExcl = raw + fee - Number(quote.discount || 0)

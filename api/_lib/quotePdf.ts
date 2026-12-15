@@ -1,3 +1,4 @@
+import { clientDetailOf, clientRows, type ClientRow } from './quoteClientLines.js'
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { quoteFileLoader, shrinkPhoto, type QuoteFileLoader } from './quoteFiles.js'
@@ -28,7 +29,7 @@ interface QuoteRow {
   company_id: string | null
   contact_id: string | null
 }
-interface ItemRow { section: string | null; description: string; details: string | null; quantity: number; unit: string; unit_price: number }
+interface ItemRow { section: string | null; description: string; details: string | null; quantity: number; unit: string; unit_price: number; kind?: string | null; prelim_basis?: string | null }
 interface Settings { plan_disclaimer?: string | null; name?: string; address?: string | null; phone?: string | null; email?: string | null; reg_no?: string | null; vat_no?: string | null; logo_url?: string | null; bank_details?: string | null }
 
 export class QuotePdfError extends Error {}
@@ -69,7 +70,8 @@ const RULE = rgb(0.89, 0.91, 0.94)
 export async function buildQuotePdf(db: SupabaseClient, quoteId: string, load: QuoteFileLoader = quoteFileLoader(db)): Promise<QuotePdf> {
   const [quoteRes, itemsRes, settingsRes, attRes, stagesRes] = await Promise.all([
     db.from('quotes').select('*').eq('id', quoteId).maybeSingle(),
-    db.from('quote_items').select('section, description, details, quantity, unit, unit_price').eq('quote_id', quoteId).order('sort_order'),
+    // All columns: kind and prelim_basis decide what folds for the client, and prelim_basis exists only after 0052.
+    db.from('quote_items').select('*').eq('quote_id', quoteId).order('sort_order'),
     db.from('company_settings').select('*').eq('id', true).maybeSingle(),
     db.from('quote_attachments').select('file_path, file_name, mime_type, caption, show_on_quote').eq('quote_id', quoteId).order('sort_order'),
     db.from('quote_stages').select('name, duration_days, start_mode, start_ref, lag_days').eq('quote_id', quoteId).order('sort_order'),
@@ -78,6 +80,8 @@ export async function buildQuotePdf(db: SupabaseClient, quoteId: string, load: Q
   if (!quote) throw new QuotePdfError('Quote not found.')
   // Leave out the blank placeholder line an empty section keeps (see QuoteEditor).
   const items = ((itemsRes.data ?? []) as ItemRow[]).filter((i) => i.description.trim() || Number(i.unit_price))
+  // What the client sees (Remus · Handover 9): every line, grouped, or one line per section. Totals use `items`.
+  const shown = clientRows(items, clientDetailOf((quote as { client_detail?: unknown }).client_detail))
   const settings = (settingsRes.data ?? {}) as Settings
   const gallery = ((attRes.data ?? []) as { file_path: string; mime_type: string | null; caption: string | null; show_on_quote: boolean }[])
     .filter((a) => a.show_on_quote && (a.mime_type === 'image/jpeg' || a.mime_type === 'image/png'))
@@ -276,8 +280,8 @@ export async function buildQuotePdf(db: SupabaseClient, quoteId: string, load: Q
   ensure(40)
   tableHeader()
 
-  const groups: { section: string | null; items: ItemRow[] }[] = []
-  for (const it of items) {
+  const groups: { section: string | null; items: ClientRow[] }[] = []
+  for (const it of shown) {
     const s = it.section || null
     let g = groups.find((x) => x.section === s)
     if (!g) groups.push((g = { section: s, items: [] }))
@@ -305,9 +309,11 @@ export async function buildQuotePdf(db: SupabaseClient, quoteId: string, load: Q
       lines.forEach((l, i) => {
         page.drawText(clean(l, regular), { x: MARGIN, y: rowTop - i * 11.5, size: 9, font: regular, color: INK })
       })
-      draw(String(Number(it.quantity)), cols.qty, 9, { align: 'right' })
-      draw(it.unit, cols.unit, 9)
-      draw(zar(Number(it.unit_price)), cols.rate, 9, { align: 'right' })
+      if (!it.lump) {
+        draw(String(Number(it.quantity)), cols.qty, 9, { align: 'right' })
+        draw(it.unit, cols.unit, 9)
+        draw(zar(Number(it.unit_price)), cols.rate, 9, { align: 'right' })
+      }
       draw(zar(round2(Number(it.quantity) * Number(it.unit_price))), cols.amount, 9, { align: 'right' })
       detail.forEach((l, i) => {
         if (l) page.drawText(clean(l, regular), { x: MARGIN, y: rowTop - lines.length * 11.5 - i * 10 + 1, size: 8, font: regular, color: MUTED })

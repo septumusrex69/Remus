@@ -36,6 +36,13 @@ fields in use). Apply it, then try the preview.
 labelled panel); Totals card has **Markup (all lines)**: shows the shared markup or "mixed", typing sets every line
 (replaced the ghost "Set markup" button and its browser prompt). Defaults stay in Settings -> Quotes & Invoices.
 
+**What the client sees** (Stephan 15 Dec: "a really detailed versus a semi-detailed versus a super simple
+quotation"): Totals card -> "The client sees": Every line / Grouped / Totals only (`quotes.client_detail`, in 0052;
+existing quotes 'detailed', new ones 'grouped'). Rules in `api/_lib/quoteClientLines.ts`, copied to
+`src/lib/quoteClientLines.ts` with a parity test. Grouped = per section one "Materials" line listing the materials
+(no item prices) + one "Labour and installation" line (labour + subcontractors); single lines and site costs as they
+are. Used by the PDF, the print view and the signing page. The email's section summary was already per section.
+
 Checks: `tsc -b`, all 45 test files (322 tests), `vite build`, oxlint (no errors). **Not looked at in a browser**
 (needs the migration and a sign-in): check the quote editor rows at 390 / 820 / 1280 wide, and a claim end to end.
 
