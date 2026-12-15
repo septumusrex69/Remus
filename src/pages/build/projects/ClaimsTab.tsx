@@ -242,6 +242,9 @@ export function ClaimsTab({ project, quote, variations, invoices, reload }: {
             <Field label="VAT"><NumInput suffix="%" className="text-right" value={head.vat_rate} onValue={(n) => setHead({ ...head, vat_rate: Math.min(100, Math.max(0, n)) })} aria-label="VAT %" /></Field>
             <Field label="Notes"><input className="input" value={head.notes ?? ''} onChange={(e) => setHead({ ...head, notes: e.target.value })} /></Field>
           </div>
+          <div className="hidden grid-cols-[1fr_110px_70px_96px_110px] gap-2 border-t border-slate-100 px-4 pt-3 pb-1 text-[11px] font-medium uppercase tracking-wide text-slate-400 sm:grid">
+            <span>Line</span><span className="text-right">Value</span><span className="text-right">Last claim</span><span className="text-right">Done to date</span><span className="text-right">This claim</span>
+          </div>
           {sections.map((s) => {
             const rows = draft.filter((l) => (l.section ?? 'General') === s)
             return (
@@ -260,7 +263,7 @@ export function ClaimsTab({ project, quote, variations, invoices, reload }: {
                     <div key={l.key} className="tabular grid grid-cols-2 items-center gap-2 border-t border-slate-100 px-4 py-2 text-sm sm:grid-cols-[1fr_110px_70px_96px_110px]">
                       <span className="col-span-2 text-slate-800 sm:col-span-1">{l.description}</span>
                       <span className="text-right text-slate-500" title="Value of the line">{formatZAR(l.contract_amount)}</span>
-                      <span className="text-right text-xs text-slate-400" title="Done at the last claim">{prev ? `was ${prev}%` : ''}</span>
+                      <span className="text-right text-xs text-slate-400" title="Done at the last claim">{prev ? `${prev}%` : '–'}</span>
                       <NumInput suffix="%" className="py-1 text-right" value={l.pct_complete} onValue={(n) => setPct(l.key, n)} aria-label={`% done: ${l.description}`} />
                       <span className={`text-right ${thisOne < 0 ? 'text-red-600' : 'text-slate-700'}`} title="This claim">{formatZAR(thisOne)}</span>
                     </div>

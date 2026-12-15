@@ -42,7 +42,7 @@ import {
   type ClientDirectory,
   type QuoteItemDraft,
 } from '../../../lib/api'
-import { formatDate, formatDateTime, formatPct, formatZAR, round2, todayYmd } from '../../../lib/format'
+import { formatDateTime, formatPct, formatZAR, round2, todayYmd } from '../../../lib/format'
 import {
   applyLineEdit, applyMarkup, approvalCurrent, defaultStage, lockedPriceLine, MAX_MARKUP_PCT, quoteTotals, quoteValidationError, scheduleStages,
   type EditableLine, type StagePlan,
@@ -116,6 +116,13 @@ function blankLine(section: string | null, kind: LineKind, s: CompanySettings | 
 }
 
 const stageKey = (section: string | null) => section ?? ''
+
+/** "21 × load" or "120.12 m³" when waste or a pack size changes what is bought; else nothing. */
+function buyNote(l: Pick<Line, 'quantity' | 'unit' | 'waste_pct' | 'pack_size' | 'pack_unit'>): string | null {
+  if (!(Number(l.waste_pct) > 0 || Number(l.pack_size) > 0)) return null
+  const o = orderQty(Number(l.quantity), l.waste_pct, l.pack_size)
+  return o.packs != null ? `${o.packs} × ${l.pack_unit?.trim() || 'pack'}` : `${o.need} ${l.unit}`
+}
 
 /** Sections in order of first appearance; lines with no section form an unnamed first group. */
 function groupBySection(lines: Line[]): { section: string | null; lines: Line[] }[] {
@@ -858,7 +865,7 @@ export function QuoteEditor() {
                               { label: 'Find prices', icon: <Search size={14} />, onClick: () => setFindFor(l.key) },
                               { label: 'Where to buy', icon: <ShoppingCart size={14} />, onClick: () => setBuyOpen((s) => new Set(s).add(l.key)) },
                             ] : []),
-                            ...(!built && !buildOpen.has(l.key) ? [{ label: 'Rate build-up', icon: <Calculator size={14} />, onClick: () => setBuildOpen((s) => new Set(s).add(l.key)) }] : []),
+                            ...(!buildOpen.has(l.key) ? [{ label: built ? 'Change build-up' : 'Rate build-up', icon: <Calculator size={14} />, onClick: () => setBuildOpen((s) => new Set(s).add(l.key)) }] : []),
                             ...(!l.prelim_basis && !prelimOpen.has(l.key) ? [{ label: 'Preliminary', icon: <CalendarClock size={14} />, onClick: () => setPrelimOpen((s) => new Set(s).add(l.key)) }] : []),
                             ...(!showDetails(l) ? [{ label: 'Add details', icon: <ListPlus size={14} />, onClick: () => setDetailsOpen((s) => new Set(s).add(l.key)) }] : []),
                             { label: 'Move up', icon: <ArrowUp size={14} />, onClick: () => moveLine(l.key, -1) },
@@ -896,8 +903,17 @@ export function QuoteEditor() {
                         RATE BUILD-UP (Remus · Handover 9, from the QS workbook): what one unit costs in labour, materials,
                         plant and subcontractor. Filled, the cost per unit is their sum. Internal.
                       */}
-                      {(built || buildOpen.has(l.key)) && (
-                        <div className="col-span-2 flex flex-wrap items-center gap-2 text-xs text-slate-500 @lg:col-span-full" data-testid="build-up">
+                      {built && !buildOpen.has(l.key) && (
+                        <div className="col-span-2 text-xs text-slate-500 @lg:col-span-full" data-testid="build-up-summary">
+                          <button type="button" className="inline-flex items-center gap-1.5 rounded px-1 py-0.5 hover:bg-slate-100" onClick={() => setBuildOpen((x) => new Set(x).add(l.key))} title="Rate build-up: tap to change">
+                            <Calculator size={13} />
+                            {BUILD_UP_PARTS.filter((p) => l[p.key] != null).map((p) => `${p.label} ${formatZAR(Number(l[p.key]))}`).join(' + ')}
+                            <Pencil size={11} className="text-slate-400" />
+                          </button>
+                        </div>
+                      )}
+                      {buildOpen.has(l.key) && (
+                        <div className="col-span-2 flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-500 @lg:col-span-full" data-testid="build-up">
                           <span className="inline-flex items-center gap-1 font-medium text-slate-600"><Calculator size={13} /> Per {l.unit === 'sum' ? 'item' : l.unit}</span>
                           {BUILD_UP_PARTS.map((p) => (
                             <label key={p.key} className="inline-flex items-center gap-1">
@@ -910,8 +926,8 @@ export function QuoteEditor() {
                           <button type="button" className="text-slate-400 hover:text-red-600" onClick={() => {
                             updateLine(l.key, { rate_labour: null, rate_material: null, rate_plant: null, rate_sub: null })
                             setBuildOpen((s) => { const n = new Set(s); n.delete(l.key); return n })
-                          }}>Clear</button>
-                          <span className="text-slate-400">Only you see this.</span>
+                          }}>Remove</button>
+                          <Button size="sm" variant="primary" onClick={() => setBuildOpen((x) => { const n = new Set(x); n.delete(l.key); return n })}>Done</Button>
                         </div>
                       )}
                       {/*
@@ -920,7 +936,7 @@ export function QuoteEditor() {
                       */}
                       {(l.prelim_basis || prelimOpen.has(l.key)) && (
                         <div className="col-span-2 flex flex-wrap items-center gap-2 text-xs text-slate-500 @lg:col-span-full" data-testid="prelim">
-                          <span className="inline-flex items-center gap-1 font-medium text-slate-600"><CalendarClock size={13} /> Preliminary</span>
+                          <span className="inline-flex items-center gap-1 font-medium text-slate-600"><CalendarClock size={13} /> Site cost</span>
                           <select className="input w-auto px-1.5 py-1 text-xs" aria-label="Preliminary basis" value={l.prelim_basis ?? ''}
                             onChange={(e) => {
                               const basis = (e.target.value || null) as PrelimBasis | null
@@ -935,7 +951,7 @@ export function QuoteEditor() {
                             {PRELIM_BASES.map((b) => <option key={b} value={b}>{PRELIM_LABEL[b]}</option>)}
                           </select>
                           {l.prelim_basis === 'time' && (
-                            <span>{months > 0 ? `Cost per month × ${months} month${months === 1 ? '' : 's'} (from the plan)` : 'Cost per month × months. Plan the stages and the months fill in.'}</span>
+                            <span>{months > 0 ? `× ${months} month${months === 1 ? '' : 's'}, from the plan` : 'Plan the stages and the months fill in'}</span>
                           )}
                           {l.prelim_basis === 'value' && (
                             <>
@@ -944,45 +960,56 @@ export function QuoteEditor() {
                               <span>of the rest of the job's cost</span>
                             </>
                           )}
-                          <span className="text-slate-400">Only you see this.</span>
                         </div>
                       )}
                       {/*
                         WHERE TO BUY IT (migration 0020; Stephan: "which store ... the code ... the particulars of
                         the product"). Filled by Find prices' Use or typed; internal, read by the shopping list.
                       */}
-                      {(l.kind ?? 'material') === 'material' && (l.buy_store || l.pack_size || l.waste_pct || buyOpen.has(l.key)) && (
-                        <div className="col-span-2 flex flex-wrap items-center gap-2 text-xs text-slate-500 @lg:col-span-full">
-                          <span className="inline-flex items-center gap-1 font-medium text-slate-600"><ShoppingCart size={13} /> Buy at</span>
-                          <input className="input w-36 px-1.5 py-1 text-xs" placeholder="Store, e.g. Leroy Merlin" aria-label="Store" title="Store"
-                            value={l.buy_store ?? ''} onChange={(e) => updateLine(l.key, { buy_store: e.target.value })} />
-                          <input className="input w-24 px-1.5 py-1 font-mono text-xs" placeholder="Code" aria-label="Store's product code" title="Store's product code"
-                            value={l.buy_code ?? ''} onChange={(e) => updateLine(l.key, { buy_code: e.target.value })} />
-                          <input className="input min-w-[10rem] flex-1 px-1.5 py-1 text-xs" placeholder="Product, as the store names it" aria-label="Product" title="Product, as the store names it"
-                            value={l.buy_product ?? ''} onChange={(e) => updateLine(l.key, { buy_product: e.target.value })} />
-                          <span className="w-28"><NumInput allowEmpty prefix="R" className="px-1.5 py-1 text-right text-xs" aria-label="Store price" title="Store price (incl. VAT)"
-                            value={l.buy_price} onValue={(n) => updateLine(l.key, { buy_price: n, buy_checked_on: n == null ? null : todayYmd() })} /></span>
-                          {/* Buying in the store's units (Remus · Handover 9): waste, and what one pack holds. */}
-                          <span className="w-20"><NumInput allowEmpty suffix="%" className="px-1.5 py-1 text-right text-xs" aria-label="Waste %" title="Waste to allow, %"
-                            value={l.waste_pct ?? null} onValue={(n) => updateLine(l.key, { waste_pct: n })} /></span>
-                          <span className="inline-flex items-center gap-1">sold in
-                            <span className="w-20"><NumInput allowEmpty className="px-1.5 py-1 text-right text-xs" aria-label="Pack size" title={`How many ${l.unit} in what the store sells`}
-                              value={l.pack_size ?? null} onValue={(n) => updateLine(l.key, { pack_size: n })} /></span>
-                            {l.unit}
-                            <input className="input w-20 px-1.5 py-1 text-xs" placeholder="load, bag" aria-label="Pack name" title="What the store calls it: load, bag, roll"
-                              value={l.pack_unit ?? ''} onChange={(e) => updateLine(l.key, { pack_unit: e.target.value })} />
-                          </span>
-                          {(Number(l.waste_pct) > 0 || Number(l.pack_size) > 0) && (() => {
-                            const o = orderQty(Number(l.quantity), l.waste_pct, l.pack_size)
-                            return <span className="font-medium text-slate-700">Buy {o.packs != null ? `${o.packs} × ${l.pack_unit?.trim() || 'pack'}` : `${o.need} ${l.unit}`}</span>
-                          })()}
-                          {l.buy_url && <a href={l.buy_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-brand-700 hover:underline">View <ExternalLink size={11} /></a>}
-                          {l.buy_checked_on && <span className="text-slate-400">price seen {formatDate(l.buy_checked_on, 'd MMM')}</span>}
-                          <button type="button" className="text-slate-400 hover:text-red-600" onClick={() => {
-                            updateLine(l.key, { buy_store: null, buy_code: null, buy_product: null, buy_url: null, buy_price: null, buy_checked_on: null, waste_pct: null, pack_size: null, pack_unit: null })
-                            setBuyOpen((s) => { const n = new Set(s); n.delete(l.key); return n })
-                          }}>Clear</button>
-                          <span className="text-slate-400">Only you see this.</span>
+                      {(l.kind ?? 'material') === 'material' && buyOpen.has(l.key) && (
+                        /* Editing where to buy it: labelled boxes in a small panel (Remus · Handover 9, "make it easier to read"). */
+                        <div className="col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600 @lg:col-span-full" data-testid="buy-edit">
+                          <div className="mb-2 flex items-center gap-1 font-medium text-slate-700"><ShoppingCart size={13} /> Where to buy it <span className="font-normal text-slate-400">· only you see this</span></div>
+                          <div className="grid gap-2 @lg:grid-cols-[1fr_7rem_2fr_7rem]">
+                            <label className="grid gap-0.5"><span>Store</span>
+                              <input className="input px-2 py-1 text-xs" placeholder="e.g. Cashbuild" value={l.buy_store ?? ''} onChange={(e) => updateLine(l.key, { buy_store: e.target.value })} /></label>
+                            <label className="grid gap-0.5"><span>Code</span>
+                              <input className="input px-2 py-1 font-mono text-xs" value={l.buy_code ?? ''} onChange={(e) => updateLine(l.key, { buy_code: e.target.value })} /></label>
+                            <label className="grid gap-0.5"><span>Product, as the store names it</span>
+                              <input className="input px-2 py-1 text-xs" value={l.buy_product ?? ''} onChange={(e) => updateLine(l.key, { buy_product: e.target.value })} /></label>
+                            <label className="grid gap-0.5"><span>Store price</span>
+                              <NumInput allowEmpty prefix="R" className="px-2 py-1 text-right text-xs" aria-label="Store price"
+                                value={l.buy_price} onValue={(n) => updateLine(l.key, { buy_price: n, buy_checked_on: n == null ? null : todayYmd() })} /></label>
+                          </div>
+                          <div className="mt-2 grid gap-2 @lg:grid-cols-[7rem_7rem_9rem_1fr]">
+                            <label className="grid gap-0.5"><span>Waste to allow</span>
+                              <NumInput allowEmpty suffix="%" className="px-2 py-1 text-right text-xs" aria-label="Waste %" value={l.waste_pct ?? null} onValue={(n) => updateLine(l.key, { waste_pct: n })} /></label>
+                            <label className="grid gap-0.5"><span>Store sells per pack ({l.unit})</span>
+                              <NumInput allowEmpty className="px-2 py-1 text-right text-xs" aria-label="Pack size" value={l.pack_size ?? null} onValue={(n) => updateLine(l.key, { pack_size: n })} /></label>
+                            <label className="grid gap-0.5"><span>Pack is called</span>
+                              <input className="input px-2 py-1 text-xs" placeholder="load, bag, roll" value={l.pack_unit ?? ''} onChange={(e) => updateLine(l.key, { pack_unit: e.target.value })} /></label>
+                            <span className="self-end pb-1 font-medium text-slate-700">{buyNote(l) && `You'll buy ${buyNote(l)}`}</span>
+                          </div>
+                          <div className="mt-3 flex items-center gap-3">
+                            <Button size="sm" variant="primary" onClick={() => setBuyOpen((x) => { const n = new Set(x); n.delete(l.key); return n })}>Done</Button>
+                            <button type="button" className="text-slate-400 hover:text-red-600" onClick={() => {
+                              updateLine(l.key, { buy_store: null, buy_code: null, buy_product: null, buy_url: null, buy_price: null, buy_checked_on: null, waste_pct: null, pack_size: null, pack_unit: null })
+                              setBuyOpen((x) => { const n = new Set(x); n.delete(l.key); return n })
+                            }}>Remove</button>
+                          </div>
+                        </div>
+                      )}
+                      {(l.kind ?? 'material') === 'material' && !buyOpen.has(l.key) && (l.buy_store || l.pack_size || l.waste_pct) && (
+                        /* Saved: one quiet line. Tap it to change. */
+                        <div className="col-span-2 flex min-w-0 items-center gap-2 text-xs text-slate-500 @lg:col-span-full" data-testid="buy-summary">
+                          <button type="button" className="inline-flex min-w-0 items-center gap-1.5 rounded px-1 py-0.5 text-left hover:bg-slate-100" onClick={() => setBuyOpen((x) => new Set(x).add(l.key))} title="Where to buy it: tap to change">
+                            <ShoppingCart size={13} className="shrink-0" />
+                            <span className="truncate">
+                              {[l.buy_store, l.buy_price != null ? formatZAR(l.buy_price) : null, buyNote(l) ? `buy ${buyNote(l)}` : null].filter(Boolean).join(' · ')}
+                            </span>
+                            <Pencil size={11} className="shrink-0 text-slate-400" />
+                          </button>
+                          {l.buy_url && <a href={l.buy_url} target="_blank" rel="noreferrer" className="inline-flex shrink-0 items-center gap-0.5 text-brand-700 hover:underline">View <ExternalLink size={11} /></a>}
                         </div>
                       )}
                       {showDetails(l) && (
